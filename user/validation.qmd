@@ -183,6 +183,24 @@ cat("PKNCA  (linear method): ", round(pknca_lin,       3), "\n")
 cat("Difference:             ", round(manual_auclast - pknca_lin, 6), "\n")
 ```
 
+### Comparing a direct calculation in a test
+
+A `pk.calc.*()` function called directly returns its value with attributes that `pk.nca()` moves into the results (≥ 0.13.0): the AUC and AUMC functions (and `pk.calc.half.life()` with manually selected points) attach the method that becomes `PPANMETH`, and a function that returns `NA` because of missing or unusable data attaches the reason that becomes the `exclude` column. The attributes carry through arithmetic, so a test that compares a direct result with a bare number by `identical()`, `testthat::expect_equal()`, or `isTRUE(all.equal())` fails on them; compare `as.numeric()` of the result, or use `ignore_attr = TRUE`:
+
+```{r direct-attributes}
+x_auc <- pk.calc.auc.last(conc = s1$conc, time = s1$Time, method = "linear")
+x_auc
+isTRUE(all.equal(x_auc, manual_auclast))
+isTRUE(all.equal(as.numeric(x_auc), manual_auclast))
+
+x_cmax <- pk.calc.cmax(c(NA, NA))
+x_cmax
+identical(x_cmax, NA)
+is.na(x_cmax)
+```
+
+`is.na()`, `ifelse()`, `c()`, `sum()`, and `max()` are unaffected, and `as.numeric()` drops the attribute.
+
 To confirm the current global method:
 
 ```{r auc-method}

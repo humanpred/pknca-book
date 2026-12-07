@@ -74,6 +74,37 @@ df |>
   arrange(subject)
 ```
 
+### Why a result is `NA` (≥ 0.13.0)
+
+A parameter that is `NA` because of missing or unusable data says why in the `exclude` column: "All concentrations are missing" for `cmax`, `tmax`, `tlast`, and the other simple parameters, "AUC is zero or negative" for clearance, "Dose is missing" for the dose-based parameters, and so on. Everything calculated from such a result carries its reason, and when a result has more than one reason the text starts with the root cause and lists each reason once. Before 0.13.0 the `exclude` column of many of these `NA` results was empty. Here subject B has no measured concentration:
+
+```{r}
+d_conc_missing <- data.frame(
+  subject = rep(c("A", "B"), each = 5),
+  time    = rep(c(0, 1, 2, 4, 8), 2),
+  conc    = c(0, 5, 4, 2, 1, NA, NA, NA, NA, NA)
+)
+o_nca_missing <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc_missing, conc ~ time | subject),
+  PKNCAdose(data.frame(subject = c("A", "B"), time = 0, dose = 10), dose ~ time | subject),
+  intervals = data.frame(start = 0, end = 8, cmax = TRUE, tmax = TRUE,
+                         auclast = TRUE, half.life = TRUE, cl.last = TRUE)
+))
+as.data.frame(o_nca_missing) |>
+  filter(subject == "B", PPTESTCD %in% c("cmax", "tmax", "auclast", "cl.last", "half.life")) |>
+  select(PPTESTCD, PPORRES, exclude) |>
+  as.data.frame()
+```
+
+`summary()` gives the same numbers either way, since it ignores an `NA`. `as.data.frame(filter_excluded = TRUE)` leaves out every row with a reason, so it now leaves out these `NA` rows too:
+
+```{r}
+nrow(as.data.frame(o_nca_missing))
+nrow(as.data.frame(o_nca_missing, filter_excluded = TRUE))
+```
+
+Code that matches a reason by its exact text may need updating, and `exclude()` adds its reason after one that is already there.
+
 ---
 
 ## Excluding results
