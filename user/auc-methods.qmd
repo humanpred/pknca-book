@@ -102,11 +102,12 @@ Every `aucint.*` parameter is **dose-aware** (≥ 0.13.0) whenever dosing data a
 
 - **The profile ends at the next dose.** The profile being integrated ends at the first dose at or after `end`, so a concentration measured after that dose is never interpolated back into the window. When the window covers a whole dosing interval, `aucint.last` and `aucint.all` equal `auclast` and `aucall`.
 - **Only `start` and `end` are estimated.** A dose *inside* the window is integrated across using the concentrations measured on either side of it; no concentration is imputed at that dose.
-- **λz is used only when it is needed.** A window that ends at or before Tlast is interpolated throughout, so `aucint.inf.obs` and `aucint.inf.pred` are reported, and are not excluded with the half-life, even when λz could not be estimated. When the window extends past Tlast and λz cannot be estimated, the `.inf` forms fall back to the `aucint.all` rule for a finite window.
+- **The interval's imputation applies (≥ 0.13.0).** The interval AUCs are calculated from all of the group's data, so that the concentration at a boundary can be estimated from the samples outside the interval; within the interval, those data are the imputed ones, as for `auclast`. When the imputation sets the concentration at the start (`start_predose`, `start_cmin`, `start_predose_conc0`, `start_conc0`, or a chain of them), that value is the start instead of an estimate from the samples around it, and `end_conc_drop` drops a sample at the end. Every imputation method reaches them, including a user-defined `PKNCA_impute_method_*()` function; with no imputation nothing changes. Before 0.13.0 the interval AUCs ignored the imputation, so with a predose sample drawn just before the dose, `aucint.last` and `auclast` over the same dosing interval could differ.
+- **λz is used only when it is needed.** A window that ends at or before Tlast is interpolated throughout, so `aucint.inf.obs` and `aucint.inf.pred` are reported, and are not excluded with the half-life, even when λz could not be estimated. When the window extends past Tlast and λz cannot be estimated, the `.inf` forms over a finite window use `AUCall` for the region after Tlast, and `PPANMETH` says so ("Extrapolation: AUCall (half-life not estimable)"); PKNCA 0.12.1 gave `NA` there. An unmeasured concentration at the start of the window that is the trough before the dose starting it is extrapolated from the profile before that dose with λz, wherever the window ends.
 
 When no dosing data are given, the calculation falls back to plain interpolation across the whole profile (`interp.extrap.conc()`). The `PPANMETH` column of the results (≥ 0.13.0) says which happened ("Interpolation: dose-aware" or "Interpolation: not dose-aware (no dosing data)") and how the region after Tlast was handled ("Extrapolation: none", "AUClast", "AUCall", or "half-life").
 
-> **Retired names:** the `.dose` variants (`aucint.last.dose`, `aucint.all.dose`, `aucint.inf.obs.dose`, `aucint.inf.pred.dose`, and the matching `aumcint.*.dose` names) no longer exist because every `aucint`/`aumcint` parameter is now dose-aware. Requesting one is an error that names the parameter to use instead (for example, "'aucint.last.dose' is now named 'aucint.last'").
+> **Deprecated names:** the `.dose` variants (`aucint.last.dose`, `aucint.all.dose`, `aucint.inf.obs.dose`, `aucint.inf.pred.dose`, and the matching `aumcint.*.dose` names) are earlier names of the parameters without `.dose`, because every `aucint`/`aumcint` parameter is now dose-aware. Requesting one gives the value of the parameter without `.dose`, under the name requested, with the warning `pknca_warning_deprecated_parameter` once per session; request `aucint.last` and the rest instead. See [Renamed parameters](intervals.qmd#renamed-parameters).
 
 The full decision rules for each combination of doses and samples are in the [dose-aware interpolation and extrapolation vignette](https://humanpred.github.io/pknca/articles/v21-methods-for-dose-aware-interpolation-and-extrapolation.html).
 
@@ -296,7 +297,7 @@ Overestimates during the descending phase (gives too much weight to the higher c
 Uses **linear** integration from start up to Tmax, and **log-linear** integration from Tmax onward:
 $$\text{AUC}_{t_i \to t_{i+1}} = \frac{(C_i - C_{i+1})}{\ln C_i - \ln C_{i+1}} \times (t_{i+1} - t_i) \quad \text{(post-Tmax)}$$
 
-The switch point is Tmax (not whether concentrations are rising or falling), so any post-Tmax secondary peak is integrated log-linearly even if concentrations are rising. Falls back to linear for any interval where either endpoint is zero. Not recommended — `"lin up/log down"` is almost always preferable as it switches on actual direction rather than Tmax.
+The switch point is Tmax (not whether concentrations are rising or falling), so any post-Tmax secondary peak is integrated log-linearly even if concentrations are rising. Falls back to linear for any interval where either endpoint is zero, or where two consecutive concentrations after Tmax are equal (≥ 0.13.0; earlier versions gave `NaN` there). Not recommended — `"lin up/log down"` is almost always preferable as it switches on actual direction rather than Tmax.
 
 **Lin up / log down (`"lin up/log down"`) — default**
 
@@ -376,6 +377,17 @@ These interval parameters are requested the same way as AUCs and often accompany
 | `aucabove.trough.all` | Ctrough (concentration at end of interval) |
 | `aucabove.predose.all` | Cpredose (concentration at interval start) |
 
+Since PKNCA 0.13.0 the area above the threshold interpolates the time at which the concentration crosses it, with the same rule as the AUC method (log interpolation on a falling segment for `"lin up/log down"`), and measured concentrations below the threshold are no longer treated as BLQ. So a trough between two peaks is no longer dropped, and results change from earlier versions when a profile crosses the threshold, and for the logarithmic methods when the threshold is not zero. `pk.calc.aucabove()` shows it directly; with the linear method the value is the sum of the trapezoids above 2 and of the triangles between each crossing and the neighboring sample:
+
+```{r}
+conc_two_peaks <- c(0, 6, 3, 1, 5, 3, 1)
+time_two_peaks <- c(0, 1, 2, 4, 6, 8, 12)
+pk.calc.aucabove(conc_two_peaks, time_two_peaks, conc_above = 2, method = "linear")
+pk.calc.aucabove(conc_two_peaks, time_two_peaks, conc_above = 2, method = "lin up/log down")
+```
+
+`conc_above` must be finite (≥ 0.13.0); `Inf` or `-Inf` is an error.
+
 ```{r}
 # ctrough requires an observation exactly at the interval end —
 # subject 1's last sample is at t = 24.37 (end = 24 would give ctrough = NA)
@@ -436,6 +448,21 @@ as.data.frame(o_nca_td) |>
 
 ---
 
+### Average concentration (`cav.*`)
+
+The average concentration is an AUC divided by the interval duration, and since PKNCA 0.13.0 there is one for every AUC that covers only the interval: `cav.last` (from `auclast`; earlier named `cav`), `cav.all` (from `aucall`), the `cav.int.*` family below, and, for IV bolus dosing, `cav.iv.last`, `cav.iv.all`, and `cav.ivint.*` (from the `auciv*` AUCs). There is no Cav from AUCinf,obs or AUCinf,pred, which include the area after the interval. `deg.fluc` is calculated from `cav.last`; see the [Multiple-Dose chapter](multiple-dose.qmd).
+
+```{r}
+# One row per AUC basis
+cav_basis <- data.frame(start = 0, end = 24,
+                        cav.last = c(TRUE, FALSE), cav.all = c(FALSE, TRUE))
+as.data.frame(pk.nca(PKNCAdata(o_conc, o_dose, intervals = cav_basis))) |>
+  filter(grepl("^cav", PPTESTCD)) |>
+  select(start, end, PPTESTCD, PPORRES)
+```
+
+Subject 1's last sample within 0–24 h (12.12 h) is measurable, so `cav.last` and `cav.all` agree. Both divide an AUC that stops at that sample by the full 24 h, which is why they are lower than `cav.int.last` over the same window below (6.08), whose `aucint.last` interpolates to 24 h. Each is requested on its own row because AUClast and AUCall are different bases (see the next paragraph).
+
 ### Cav over a specific interval (`cav.int.*`)
 
 `cav.int.*` computes the average concentration over the requested interval, without requiring a full dosing-interval design. The numerator is the corresponding `aucint.*` flavor computed over the window; the divisor is always `end − start`.
@@ -468,10 +495,12 @@ as.data.frame(o_nca_cav) |>
   select(start, end, PPTESTCD, PPORRES)
 ```
 
+The example requests every flavor in one row to compare them, which mixes the AUClast, AUCall, AUCinf,obs, and AUCinf,pred bases, so `PKNCAdata()` and `pk.nca()` warn (`pknca_warning_interval_inconsistent_parameters`, ≥ 0.13.0; see [Validating intervals](intervals.qmd#validating-intervals)). An analysis would request one basis per interval.
+
 Over 0–24 h all four flavors integrate the same observed curve, so they coincide. Over 0–48 h they separate: the `.inf` forms extrapolate the tail beyond Tlast with λz (differing from each other only through the observed vs. predicted Clast — nearly identical here), while `.last` and `.all` stop accumulating area at Tlast yet still divide by the full 48 h, which is why their average drops from 6.08 to 3.07 mg/L.
 
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [pk.calc.aucint()](https://humanpred.github.io/pknca/reference/pk.calc.auxcint.html) · [pk.calc.auc.last()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [interp.extrap.conc.dose()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [interp.extrap.conc()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_max.aucinf.pext()](https://humanpred.github.io/pknca/reference/exclude_nca.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [pk.calc.aucint()](https://humanpred.github.io/pknca/reference/pk.calc.auxcint.html) · [pk.calc.auc.last()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [interp.extrap.conc.dose()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [interp.extrap.conc()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [pk.calc.aucabove()](https://humanpred.github.io/pknca/reference/pk.calc.aucabove.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_max.aucinf.pext()](https://humanpred.github.io/pknca/reference/exclude_nca.html)
 :::

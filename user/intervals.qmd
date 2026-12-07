@@ -230,6 +230,7 @@ The arguments describe the context:
 | `impute` | `NULL` (default), a method string, or `NA` | `NULL` chooses the imputation from the context; `NA` uses none |
 | `preset` | a name from `pknca_presets()` | A named set of the arguments above to start from; explicit arguments override it |
 | `clast_type` | `"obs"` (default), `"pred"` | Extrapolate to infinity from the observed or the predicted last concentration |
+| `auc_type` | `"last"` (default), `"all"` | Build the interval on AUClast (`auclast` or `aucint.last`) or on AUCall (`aucall` or `aucint.all`) and the parameters calculated from it (≥ 0.13.0) |
 | `...` | named values | Columns added to every row, typically the groups the interval applies to |
 
 A single dose is built on AUClast and its extrapolation to infinity; a repeated dose is built on the `aucint.*` family, which interpolates at both interval boundaries, with clearance, volume, and MRT chosen to match. At steady state with the fluctuation parameters added (and a group column given through `...`):
@@ -251,7 +252,16 @@ pknca_interval_table(0, Inf, include = c("mrt", "aumclast"), exclude = "clearanc
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-When an imputed value would become the answer, the parameter is kept out of the imputation by splitting the interval into more than one row. After an intravenous bolus, `c0` is back-extrapolated in a second row with no imputation, so that an imputed concentration at the dose time cannot become C0:
+`auc_type = "all"` builds the interval on AUCall. AUCall itself is not in the `"common"` tier, so name it in `include` to request it; the other parameters follow the basis on their own:
+
+```{r interval-table-aucall}
+pknca_interval_table(0, Inf, auc_type = "all", include = "aucall") |>
+  select(where(~ !is.logical(.x) || any(.x)))
+```
+
+An interval that ends at infinity is not given the parameters that need a finite end (an average concentration, which would be zero, or a parameter that applies only to repeated dosing); asking for one of them with `include` gives the warning `pknca_warning_interval_include_finite_end` (≥ 0.13.0).
+
+When an imputed value would become the answer, the parameter is kept out of the imputation by splitting the interval into more than one row. With a chain of imputation methods (such as `"start_predose,start_cmin"`), a parameter is kept out when any method in the chain would make the imputed value its answer (≥ 0.13.0). After an intravenous bolus, `c0` is back-extrapolated in a second row with no imputation, so that an imputed concentration at the dose time cannot become C0:
 
 ```{r interval-table-iv}
 pknca_interval_table(0, Inf, dosing = "single", route = "iv_bolus") |>
@@ -350,7 +360,16 @@ interval_add_param(d_edit, param_pattern = "^aucint\\.(last|all)$") |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-Removing every parameter from every interval is an error (`pknca_error_interval_nothing_remains`), since nothing would be left to calculate.
+Removing every parameter from every interval is an error (`pknca_error_interval_nothing_remains`), since nothing would be left to calculate. An argument that these functions do not take is an error too (`pknca_error_unknown_argument`, ≥ 0.13.0); before, `interval_add_param(intervals, "auclast", start = 0, end = 12)` silently added `auclast` to every interval. Select intervals by their times with `target_groups` instead:
+
+```{r edit-unknown-argument}
+tryCatch(
+  interval_add_param(d_edit, param = "auclast", start = 0, end = 12),
+  error = function(e) conditionMessage(e)
+)
+```
+
+A `param_pattern` selects a ratio (`ratio.*` or `mr.*`) only when the pattern does not also select its base, so `param_pattern = "clast.obs"` selects `clast.obs` (and `clast.obs.dn`) but not `ratio.clast.obs`, and `param_pattern = "^ratio[.]"` selects the ratios.
 
 When the parameters of one row no longer share the same imputation, the row is split into as many rows as needed, and rows that come to share every value are merged again. Imputing a start concentration for `auclast` only splits the row:
 
@@ -388,6 +407,8 @@ The imputation column of an interval table may have any name (≥ 0.13.0). `PKNC
 1. If `impute` names a column of the intervals, each row's method comes from that column.
 2. Otherwise, if `impute` is `NA` (the default) and the intervals have a column named `"impute"`, each row's method comes from that column. This is how the automatic intervals and `pknca_interval_table()` carry their imputation.
 3. Otherwise, `impute` is itself the method string for every interval (an `NA` with no `"impute"` column means no imputation).
+
+`impute = NULL` means the same as the default `NA` (≥ 0.13.0; before, `NULL` stopped `PKNCAdata()` and `NA` could stop `pk.nca()`), and an imputation string with no method in it (`""`, `" "`, or `","`, as the argument or in an imputation column) means no imputation.
 
 The column must be character (`pknca_error_interval_impute_not_character`), except that a column of only `NA` means no imputation. `get_impute_column()` and `get_impute_method()` apply the same rule, which is useful when you write code around PKNCA objects:
 
@@ -480,19 +501,48 @@ knitr::kable(
 Parameters fall into broad families:
 
 - **AUC / AUMC** — `auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`, `aumclast`, `aumcall`, `aumcinf.*`, the interval-restricted `aucint.*` and `aumcint.*` variants, and `aucabove.*`
-- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, `cav.last`
+- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, and the average concentrations `cav.last`, `cav.all`, `cav.int.*`, and, for an IV bolus, `cav.iv.*` and `cav.ivint.*` (≥ 0.13.0)
 - **Time** — `tmax`, `tmin`, `tlast`, `tfirst`, `tlag`, `time.above`
 - **Clearance / volume / MRT** — the `cl.*`, `vz.*`, `vss.*`, `mrt.*`, and `kel.*` families, each in observed, predicted, last, all, interval, and IV forms (for example `cl.inf.obs`, `cl.last`, `cl.int.inf.obs`, `cl.iv.inf.obs`)
 - **Elimination** — `half.life`, `lambda.z`, `lambda.z.n.points`, `span.ratio`, `r.squared`, `adj.r.squared`, `lambda.z.corrxy`, and the Tobit outputs
 - **Excretion** — `ae`, `fe`, `volpk`, `clr.*`, `ermax`, `ertmax`, `ertlst`, `erint`, `erlst`
 - **Steady-state / multiple-dose** — `deg.fluc`, `swing`, `ptr`, `mrt.md.*`, `vss.md.*`, `mrt.ivmd.*`, `vss.ivmd.*`, `thalf.eff.*`
-- **Secondary (reference interval needed)** — bioavailability `f.inf.obs`, `f.inf.pred`, `f.last`, `f.int.*` and the `ratio.*` family (see the [Secondary Parameters chapter](secondary-parameters.qmd))
+- **Secondary (reference interval needed)** — bioavailability `f.inf.obs`, `f.inf.pred`, `f.last`, `f.all`, `f.int.*`, the `ratio.*` family, and the metabolite ratios `mr.*` (see the [Secondary Parameters chapter](secondary-parameters.qmd))
 - **Sparse estimator outputs** — `auclast_se`, `auclast_df`, and the other `_se` and `_df` companions, which arrive with the sparse estimates; the catalog also still lists the deprecated `sparse_*` and `*.sparse.last` names (see the [Sparse Sampling chapter](sparse.qmd))
-- **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aumciv*`, `aucivpbext*`
+- **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aucivint.*` (including `aucivint.inf.obs` and `aucivint.inf.pred`, ≥ 0.13.0), `aumciv*`, `aucivpbext.*`
 - **Dose-normalized** — `auclast.dn`, `cmax.dn`, and other `*.dn` variants
 - **Counts and dose** — `count.conc`, `count.conc.measured`, `totdose`
 
+The catalog also lists the earlier names of renamed parameters (after the current ones), because they still calculate; see [Renamed parameters](#renamed-parameters) below.
+
 If a parameter you need is not in the catalog, you can add it — see the [Writing Custom Parameter Functions chapter](custom-parameters.qmd) and the vignette [Writing PKNCA Parameter Functions](https://humanpred.github.io/pknca/articles/v80-writing-parameter-functions.html).
+
+---
+
+## Renamed parameters {#renamed-parameters}
+
+In PKNCA 0.13.0 the parameter names follow one pattern: the suffix names the AUC the parameter is calculated from, as the AUC names do, and words are separated by dots. So `cl.obs` is now `cl.inf.obs` (it is calculated from AUCinf,obs), `aucpext.obs` is `aucpext.inf.obs`, `cav` is `cav.last`, `aucivpbextlast` is `aucivpbext.last`, and `count_conc` is `count.conc`. The `_se` and `_df` suffixes of the sparse estimates, which name a statistic of the parameter, and the `conc_above` interval column, which is an argument, are unchanged. `pknca_parameter_renames()` lists every earlier name with its current name:
+
+```{r renames}
+d_renames <- pknca_parameter_renames()
+nrow(d_renames)
+head(d_renames, 10)
+```
+
+An earlier name still works: it calculates the value of its current name and reports it under the name requested, with the warning `pknca_warning_deprecated_parameter` once per session. The exclusion rules (`exclude_nca_*()`) read a parameter requested by its earlier name, and `pknca_parameter_table()` and `pknca_units_table()` still list the earlier names, but `pknca_interval_table()` no longer offers them. Update interval specifications to the current names:
+
+```{r renames-warning}
+d_int_old <- data.frame(start = 0, end = Inf, cl.obs = TRUE)
+d_int_new <- data.frame(start = 0, end = Inf, cl.inf.obs = TRUE)
+o_nca_old <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_int_old))
+o_nca_new <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_int_new))
+all.equal(
+  as.data.frame(o_nca_old)$PPORRES[as.data.frame(o_nca_old)$PPTESTCD == "cl.obs"],
+  as.data.frame(o_nca_new)$PPORRES[as.data.frame(o_nca_new)$PPTESTCD == "cl.inf.obs"]
+)
+```
+
+Two earlier names are errors rather than aliases: `f`, which is now `f.inf.obs`, and the `sparse` argument of `add.interval.col()` (see the [Custom Parameters chapter](custom-parameters.qmd)). The `.dose` interval parameters (`aucint.last.dose` and the rest) are earlier names of the dose-aware `aucint.*` parameters and are listed here too.
 
 ---
 
@@ -561,7 +611,8 @@ o_data_check <- PKNCAdata(o_conc, o_dose, intervals = valid_int)
 
 # Replace the intervals after checking them
 o_data_check <- set_intervals(o_data_check, data.frame(start = 0, end = Inf, cmax = TRUE))
-o_data_check$intervals
+o_data_check$intervals |>
+  select(where(~ !is.logical(.x) || any(.x)))
 
 show_error <- function(expr) {
   tryCatch(expr, error = function(e) c(class = class(e)[1], message = conditionMessage(e)))
@@ -575,6 +626,22 @@ show_error(set_intervals(o_data_check, bad_int))
 ```
 
 To carry an extra column such as `visit` into the results, list it in the `keep_interval_cols` option instead (see the [Workflow chapter](workflow.qmd)).
+
+`set_intervals()` completes the intervals as `PKNCAdata()` does (≥ 0.13.0): each registered parameter that the table does not name becomes a column that does not request it, so the stored intervals have every parameter column. (Before, `pk.nca()` failed for a table set this way that did not name every parameter.) It also adds rows to the units table that `PKNCAdata()` built for a requested parameter that has none, such as one registered with `add.interval.col()` after the data object was built; a units table given to `PKNCAdata()`, or a built one that was edited, is kept as it is.
+
+### Parameters on more than one basis (≥ 0.13.0)
+
+Each parameter calculated from an AUC is placed on the AUC basis that `pknca_interval_table()` builds intervals on: single-dose or interval AUCs, AUClast or AUCall, AUCinf,obs or AUCinf,pred. An interval specification whose parameters no single basis holds together gives one warning, `pknca_warning_interval_inconsistent_parameters`, from `PKNCAdata()`, `set_intervals()`, and `pk.nca()`, listing each problem with the number of intervals it affects. It also reports a parameter that needs a finite end (an average concentration, or a parameter that applies only to repeated dosing) in an interval that ends at infinity:
+
+```{r inconsistent-basis}
+o_data_mixed <- PKNCAdata(
+  o_conc, o_dose,
+  intervals = data.frame(start = 0, end = Inf, cl.last = TRUE, vz.all = TRUE,
+                         cl.inf.obs = TRUE, vz.inf.pred = TRUE)
+)
+```
+
+The warning does not stop the calculation; it says that the results may not describe the same thing. Comparing the bases on purpose, as some chapters of this book do to show the variants side by side, gives it too. The AUCs, AUMCs, and percent extrapolated are not judged against each other or against the other parameters on AUCinf,obs or AUCinf,pred, because reporting them both ways is common. Secondary parameters and renal clearance are judged by the AUC they reference, and routes and sample types are not judged, because one interval commonly covers both arms of a crossover or plasma and urine.
 
 `check.interval.specification()` returns the checked, column-completed specification — every registered parameter column filled in with its default — so it can be used inline before passing to `PKNCAdata()`:
 
@@ -607,5 +674,5 @@ as.data.frame(o_nca) |> head(8)
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [pknca_interval_table()](https://humanpred.github.io/pknca/reference/pknca_interval_table.html) · [pknca_presets()](https://humanpred.github.io/pknca/reference/pknca_presets.html) · [pknca_parameter_table()](https://humanpred.github.io/pknca/reference/pknca_parameter_table.html) · [pknca_concepts()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_tiers()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_concept()](https://humanpred.github.io/pknca/reference/pknca_concept.html) · [pknca_check_parameter_classification()](https://humanpred.github.io/pknca/reference/pknca_check_parameter_classification.html) · [interval_add_param()](https://humanpred.github.io/pknca/reference/interval_add_param.html) · [interval_remove_param()](https://humanpred.github.io/pknca/reference/interval_add_param.html) · [interval_add_impute()](https://humanpred.github.io/pknca/reference/interval_add_impute.html) · [interval_remove_impute()](https://humanpred.github.io/pknca/reference/interval_add_impute.html) · [get_impute_column()](https://humanpred.github.io/pknca/reference/get_impute_column.html) · [get_impute_method()](https://humanpred.github.io/pknca/reference/get_impute_method.html) · [setDuration()](https://humanpred.github.io/pknca/reference/setDuration.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [get.parameter.deps()](https://humanpred.github.io/pknca/reference/get.parameter.deps.html) · [check.interval.specification()](https://humanpred.github.io/pknca/reference/check.interval.specification.html) · [assert_intervals()](https://humanpred.github.io/pknca/reference/assert_intervals.html) · [set_intervals()](https://humanpred.github.io/pknca/reference/set_intervals.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [pknca_interval_table()](https://humanpred.github.io/pknca/reference/pknca_interval_table.html) · [pknca_presets()](https://humanpred.github.io/pknca/reference/pknca_presets.html) · [pknca_parameter_table()](https://humanpred.github.io/pknca/reference/pknca_parameter_table.html) · [pknca_concepts()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_tiers()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_concept()](https://humanpred.github.io/pknca/reference/pknca_concept.html) · [pknca_check_parameter_classification()](https://humanpred.github.io/pknca/reference/pknca_check_parameter_classification.html) · [interval_add_param()](https://humanpred.github.io/pknca/reference/interval_add_param.html) · [interval_remove_param()](https://humanpred.github.io/pknca/reference/interval_add_param.html) · [interval_add_impute()](https://humanpred.github.io/pknca/reference/interval_add_impute.html) · [interval_remove_impute()](https://humanpred.github.io/pknca/reference/interval_add_impute.html) · [get_impute_column()](https://humanpred.github.io/pknca/reference/get_impute_column.html) · [get_impute_method()](https://humanpred.github.io/pknca/reference/get_impute_method.html) · [setDuration()](https://humanpred.github.io/pknca/reference/setDuration.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [get.parameter.deps()](https://humanpred.github.io/pknca/reference/get.parameter.deps.html) · [check.interval.specification()](https://humanpred.github.io/pknca/reference/check.interval.specification.html) · [assert_intervals()](https://humanpred.github.io/pknca/reference/assert_intervals.html) · [set_intervals()](https://humanpred.github.io/pknca/reference/set_intervals.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html)
 :::
