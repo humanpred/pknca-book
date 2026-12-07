@@ -542,7 +542,7 @@ all.equal(
 )
 ```
 
-Two earlier names are errors rather than aliases: `f`, which is now `f.inf.obs`, and the `sparse` argument of `add.interval.col()` (see the [Custom Parameters chapter](custom-parameters.qmd)). The `.dose` interval parameters (`aucint.last.dose` and the rest) are earlier names of the dose-aware `aucint.*` parameters and are listed here too.
+One earlier name is an error rather than an alias: `f` (PKNCA 0.12.1), which names `f.inf.obs` in its error message. The `.dose` interval parameters (`aucint.last.dose` and the rest) are earlier names of the dose-aware `aucint.*` parameters and are listed here too, while the `sparse_*` names of the sparse estimates, which are deprecated too, warn separately and are not listed (see the [Sparse Sampling chapter](sparse.qmd)).
 
 ---
 
