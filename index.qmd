@@ -82,34 +82,68 @@ PKNCA 0.13.0 is a large release; the package [NEWS](https://humanpred.github.io/
 - **Time to steady state** — the `"estimates"` attribute says how each estimate came about and gives confidence intervals. See [Time to Steady State](user/tss.qmd).
 - **Unbound concentrations** — `PKNCAconc(frac_unbound = )` gives total and unbound results in one run. See the [Workflow chapter](user/workflow.qmd#unbound-concentrations).
 - **Bioequivalence endpoint rules** — the expanding-limits frameworks widen only the endpoints their guidances allow (EMA and GCC: Cmax; Health Canada: AUC), with a `rule` column and the `widen_endpoints` and `widen_default` arguments.
-- **Interval checks** — a warning for parameters on more than one AUC basis (`pknca_warning_interval_inconsistent_parameters`), `pknca_interval_table(auc_type = "all")`, and unknown arguments to the `interval_add_*()` helpers are errors. See [Interval Selection](user/intervals.qmd#validating-intervals).
+- **Interval checks** — a warning for parameters on more than one AUC basis (`pknca_warning_interval_inconsistent_parameters`) and `pknca_interval_table(auc_type = "all")`. See [Interval Selection](user/intervals.qmd#validating-intervals).
 - **Post-processing and units** — `normalize()`/`normalize_by_col()`, `update()` on results, `pknca_units_table()` built automatically by `PKNCAdata()`, `"mcg"` as a unit, and secondary parameters standardized with each side's conversion.
 
 ### Breaking changes and how to migrate
 
-Each item says what changed and what to write instead.
+These are the changes that can break code or move results written for the CRAN release PKNCA 0.12.1. Each item says what changed and what to write instead.
 
-- **Parameter names name their AUC basis.** `cl.obs` is now `cl.inf.obs`, and likewise for `kel`, `mrt`, `vz`, `vss`, `thalf.eff`, `f`, and `clr` (with their `.iv` and multiple-dose forms); `aucpext.obs` is `aucpext.inf.obs`, `cav` is `cav.last`, `aucivpbextlast` is `aucivpbext.last`, and underscores became dots (`count.conc`, `time.above`, `tobit.residual`). The earlier names still calculate, with the warning `pknca_warning_deprecated_parameter`. *Instead:* request the current names; `pknca_parameter_renames()` maps them, for example to rename the columns of an existing interval specification (the `PPTESTCD` values of saved results map the same way):
+**Names and classes**
 
-  ```{r whats-new-renames}
-  d_intervals_old <- data.frame(start = 0, end = Inf, cmax = TRUE, cl.obs = TRUE,
-                                aucpext.obs = TRUE, count_conc = TRUE)
-  d_renames <- pknca_parameter_renames()
-  is_old <- names(d_intervals_old) %in% d_renames$historical
-  names(d_intervals_old)[is_old] <-
-    d_renames$current[match(names(d_intervals_old)[is_old], d_renames$historical)]
-  names(d_intervals_old)
-  ```
+- **Parameter names name their AUC basis.** `cl.obs` is now `cl.inf.obs`, and likewise for `kel`, `mrt`, `vz`, `vss`, `thalf.eff`, and `clr` (with their `.iv` and multiple-dose forms); `aucpext.obs` is `aucpext.inf.obs`, `cav` is `cav.last`, `aucivpbextlast` is `aucivpbext.last`, and underscores became dots (`count.conc`, `time.above`, `tobit.residual`). The earlier names still calculate, with the warning `pknca_warning_deprecated_parameter`. *Instead:* request the current names; `pknca_parameter_renames()` maps them (see the code after this list, and [Renamed parameters](user/intervals.qmd#renamed-parameters)).
+- **`f` is an error.** Bioavailability is `f.inf.obs`, and requesting `f` stops with an error that names it. *Instead:* request `f.inf.obs` and give its reference interval; see [Bioavailability](user/secondary-parameters.qmd#bioavailability).
+- **The `.dose` interval parameters are deprecated, and every `aucint.*` is dose-aware.** `aucint.last.dose` and the rest give the value of the parameter without `.dose`, with a warning, and `aucint.last` and the rest now use the dosing data, so their values change when dosing data are given. *Instead:* request `aucint.last` and the rest; see the [AUC chapter](user/auc-methods.qmd#partial-auc-aucint).
+- **Condition classes are renamed** to say whether they are an error, a warning, or a message. Code that catches a condition by class must use the new name. The commonly caught ones:
 
-  See [Renamed parameters](user/intervals.qmd#renamed-parameters).
-- **`NA` results carry their reason.** Calculation functions such as `pk.calc.cmax()` return `NA` with an `exclude` attribute, and direct AUC results carry a `"method"` attribute, so `identical(x, NA)` and `expect_equal(x, 23.5)` on a direct result fail. *Instead:* compare `as.numeric(x)`, or use `ignore_attr = TRUE`. In `pk.nca()` results the reasons fill the `exclude` column, so `as.data.frame(filter_excluded = TRUE)` now drops those `NA` rows. See [Post-Processing](user/postprocessing.qmd#why-a-result-is-na) and [Validation](user/validation.qmd#comparing-a-direct-calculation-in-a-test).
-- **AUC above a threshold interpolates the crossings.** `aucabove.predose.all` and `aucabove.trough.all` change when a profile crosses the threshold. *Instead:* no code change; rerun and expect new values. See the [AUC chapter](user/auc-methods.qmd#auc-above-a-threshold).
-- **No results is an error.** `pk.nca()`, and so `as_PKNCAresults()` on a `PKNCAdata` object, stops with `pknca_error_no_results` when there are no intervals or when no group has concentration data in any of its intervals. It used to warn and return an empty `PKNCAresults` object. A group without an interval or without data in one (for example, placebo) still only warns when other groups give results. *Instead:* code that ran `pk.nca()` on data that may give nothing, such as a loop over analytes or studies, should catch the error and skip that data set, for example `tryCatch(pk.nca(o_data), pknca_error_no_results = function(e) NULL)`, rather than test for an empty result. See [Group matching](user/intervals.qmd#group-matching).
+  | PKNCA 0.12.1 | Now |
+  |---|---|
+  | `pknca_conc_none` | `pknca_warning_no_concentration` |
+  | `pknca_time_none` | `pknca_warning_no_time` |
+  | `pknca_conc_all_missing` | `pknca_warning_all_concentration_missing` |
+  | `pknca_no_conc_data` | `pknca_warning_no_conc_data` |
+  | `pknca_no_intervals` | `pknca_warning_no_intervals` |
+  | `pknca_no_intervals_generated` | `pknca_warning_no_intervals_limited_data` |
+  | `pknca_all_warnings_no_results` | `pknca_warning_no_results` |
+  | `pknca_halflife_too_few_points` | `pknca_warning_halflife_too_few_points` |
+  | `pknca_warn_auc_before_first` | `pknca_warning_auc_before_first` |
+  | `pknca_adjr` | `pknca_warning_adjr` |
+  | `pknca_sparse_auclast_change_auclast` | `pknca_error_auc_last_type_override` |
+
+  With `verbose = TRUE`, `pk.nca()` gives one start message (`pknca_message_pk_start`) in place of the separate dense and sparse ones.
+- **Summary headers and pretty names follow one style.** Some `summary(pretty_names = TRUE)` headers and parameter descriptions change, for example "Number of points used for $\lambda_z$" and "AUMClast". *Instead:* code that selects summary columns by their pretty name should use the parameter names (the default), or update the names.
+- **`group_vars()` on results includes `start` and `end`**, so grouping or joining by `group_vars()` also matches on the interval. *Instead:* use `setdiff(group_vars(o_nca), c("start", "end"))` when a join must ignore the interval; see [Post-Processing](user/postprocessing.qmd).
+
+**Input checks**
+
+- **`PKNCAconc()` adds no `volume` or `duration` column** when those arguments are not given, and `x$columns$volume` and `x$columns$duration` are `NULL` instead of the names `"volume"` and `"duration"`. Requesting a parameter that needs a volume (`ae`, `fe`, `clr.*`) without one is an error. *Instead:* give `volume` (and `duration`) for excretion data, and allow for `NULL` in code that reads the column map; see [Urine Excretion](user/urine-excretion.qmd#setting-up-urine-pkncaconc).
+- **`pk.nca()` checks intervals assigned directly to `o_data$intervals`** with `assert_intervals()`, as `PKNCAdata()` and `set_intervals()` do. An interval column that is not a group, a parameter, or a listed column, which 0.12.1 silently ignored, is now the error `pknca_error_invalid_interval_columns`. *Instead:* list such a column in the `keep_interval_cols` option (`PKNCAdata(options = list(keep_interval_cols = "visit"))`), or drop it; see [Validating intervals](user/intervals.qmd#validating-intervals).
+- **`exclude_half.life` and `include_half.life` must be logical**, a column name that is not in the data is an error, and using both for one interval is an error. 0.12.1 accepted a character column (such as `"yes"`) and selected nothing. *Instead:* use `TRUE`/`FALSE`/`NA` columns and one of the two per interval; see [Data Quality Checks](user/data-quality.qmd) and [Half-Life](user/halflife.qmd).
 - **A negative dose is an error** (`pknca_error_dose_negative`). *Instead:* correct the dose, or mark the row with the `exclude` column of `PKNCAdose()`.
-- **Renal clearance and excretion rates.** A renal clearance with a zero or negative AUC is `NA` ("AUC is zero or negative"), and `ermax`, `ertmax`, `ertlst`, and `erlst` are `NA` when a collection with a volume has no concentration. The `clr.*.dn` parameters are not registered. *Instead:* divide `clr.*` by the dose with `pk.calc.dn()`. See [Urine Excretion](user/urine-excretion.qmd).
-- **Imputation.** `start_predose` and `start_predose_conc0` measure `max_shift` back from the interval start, not from time 0; a missing concentration at the start is no measurement; and the interval AUCs use the interval's imputation. *Instead:* no code change; results move for intervals that do not start at 0, for missing start rows, and for interval AUCs with a start imputation. See [Imputation](user/imputation.qmd).
-- **Time to steady state.** Every result has an `"estimates"` attribute, `single` fits each treatment, `population` has one row per subject, and repeated records of a subject and time are an error. *Instead:* compare results with `ignore_attr = "estimates"`, and remove duplicate trough records or add the column that tells them apart. See [Time to Steady State](user/tss.qmd).
-- **Bioequivalence.** The EMA, GCC, and Health Canada frameworks no longer widen every endpoint, and the GCC follows the EMA rules instead of a fixed 75.00-133.33%. *Instead:* to keep widening an endpoint the guidance does not widen, name it in `widen_endpoints`; to judge without widening, set `widen_default = FALSE`. See [Bioequivalence](user/bioequivalence.qmd#which-endpoints-widen).
+- **No results is an error.** `pk.nca()`, and so `as_PKNCAresults()` on a `PKNCAdata` object, stops with `pknca_error_no_results` when there are no intervals or when no group has concentration data in any of its intervals. It used to warn and return an empty `PKNCAresults` object. A group without an interval or without data in one (for example, placebo) still only warns when other groups give results. *Instead:* code that ran `pk.nca()` on data that may give nothing, such as a loop over analytes or studies, should catch the error and skip that data set, for example `tryCatch(pk.nca(o_data), pknca_error_no_results = function(e) NULL)`, rather than test for an empty result. See [Group matching](user/intervals.qmd#group-matching).
+
+**Results that change**
+
+- **Automatic intervals are rebuilt** from the dosing regimen (see What's new above). A single dose gets one interval to infinity with imputation, sample times match interval boundaries within the `auto.interval.tolerance` option, times without a unit are taken as hours when the dosing interval is matched to nominal intervals, and the interval for the last dose starts at the first dose of the last complete dosing cycle. *Instead:* `PKNCA.options(auto.interval.method = "legacy")` restores the 0.12.1 parameter lists, and `PKNCAconc(timeu = )` says what unit the times are in; see [Automatic Intervals and Dosing Regimens](user/auto-intervals.qmd).
+- **`NA` results carry their reason.** Calculation functions such as `pk.calc.cmax()` return `NA` with an `exclude` attribute, and direct AUC results carry a `"method"` attribute, so `identical(x, NA)` and `expect_equal(x, 23.5)` on a direct result fail. *Instead:* compare `as.numeric(x)`, or use `ignore_attr = TRUE`. In `pk.nca()` results the reasons fill the `exclude` column, so `as.data.frame(filter_excluded = TRUE)` now drops those `NA` rows. See [Post-Processing](user/postprocessing.qmd#why-a-result-is-na) and [Validation](user/validation.qmd#comparing-a-direct-calculation-in-a-test).
+- **AUC above a threshold interpolates the crossings.** `aucabove.predose.all` and `aucabove.trough.all` change when a profile crosses the threshold, and a non-finite `conc_above` is an error. *Instead:* no code change; rerun and expect new values. See the [AUC chapter](user/auc-methods.qmd#auc-above-a-threshold).
+- **An interval AUC to infinity uses AUCall when λz cannot be estimated** over a finite interval that runs past Tlast (`aucint.inf.obs`, `aucint.inf.pred`, and what is calculated from them), where 0.12.1 gave `NA`. *Instead:* no code change; `PPANMETH` says "Extrapolation: AUCall (half-life not estimable)". See the [AUC chapter](user/auc-methods.qmd#partial-auc-aucint).
+- **Renal clearance with a zero or negative AUC** is `NA` ("AUC is zero or negative") rather than `Inf` or a negative value. *Instead:* no code change. See [Urine Excretion](user/urine-excretion.qmd).
+- **Imputation.** `start_predose` measures `max_shift` back from the interval start, not from time 0; a missing concentration at the start is no measurement for the `start_*` methods; and the interval AUCs use the interval's imputation. *Instead:* no code change; results move for intervals that do not start at 0, for missing start rows, and for interval AUCs with a start imputation. See [Imputation](user/imputation.qmd).
+- **Sparse NCA.** On sparse data `auclast` and `aumclast` use the sparse (Bailer, linear trapezoidal) methods, with `_se` and `_df` companions, and the `sparse_auclast`, `sparse_auc_se`, and `sparse_auc_df` names are deprecated. *Instead:* request `auclast`, `auclast_se`, and `auclast_df`; see [Sparse PK Sampling](user/sparse.qmd). For packages that register parameters: `add.interval.col(sparse = TRUE)` is an error (register `FUN = NA` with `FUN_sparse`), and `pk.nca.interval()` no longer takes `sparse` and takes the pooled samples as `conc.sparse`, `time.sparse`, `conc.sparse.group`, and `time.sparse.group`; see the [Custom Parameters chapter](user/custom-parameters.qmd) and [Architecture](dev/architecture.qmd). (`vz.sparse.last`, which divided by 1/MRT and so equaled Vss, existed only in development versions; on sparse data `vz.last` divides by the λz of the mean profile.)
+- **Time to steady state.** Every result has an `"estimates"` attribute, `single` fits each treatment, `population` has one row per subject, repeated records of a subject and time are an error, and the BLQ rules are applied to each subject's troughs on their own. *Instead:* compare results with `ignore_attr = "estimates"`, and remove duplicate trough records or add the column that tells them apart. See [Time to Steady State](user/tss.qmd).
+
+To rename the columns of an existing interval specification to the current names (the `PPTESTCD` values of saved results map the same way):
+
+```{r whats-new-renames}
+d_intervals_old <- data.frame(start = 0, end = Inf, cmax = TRUE, cl.obs = TRUE,
+                              aucpext.obs = TRUE, count_conc = TRUE)
+d_renames <- pknca_parameter_renames()
+is_old <- names(d_intervals_old) %in% d_renames$historical
+names(d_intervals_old)[is_old] <-
+  d_renames$current[match(names(d_intervals_old)[is_old], d_renames$historical)]
+names(d_intervals_old)
+```
 
 ---
 

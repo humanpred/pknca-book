@@ -80,7 +80,7 @@ d_dose <- data.frame(
 
 ---
 
-## Setting up urine PKNCAconc
+## Setting up urine PKNCAconc {#setting-up-urine-pkncaconc}
 
 Pass the urine volume column name via the `volume` argument; the unit arguments (`concu`, `amountu`, `timeu`, …) are optional and set units. For assigning and converting units, see [Unit Assignment and Conversion with PKNCA](https://humanpred.github.io/pknca/articles/v07-unit-conversion.html). The formula uses the same `conc ~ time | Subject` structure.
 
@@ -95,7 +95,19 @@ o_conc_urine  <- PKNCAconc(
 o_dose <- PKNCAdose(d_dose, dose ~ time | Subject, route = "intravascular")
 ```
 
-Requesting a parameter that needs a sample volume (`ae`, `fe`, `volpk`, `clr.*`) from a `PKNCAconc()` object without `volume` is an error naming those parameters (`pknca_error_missing_conc_input`, ≥ 0.13.0); likewise the excretion-rate parameters `ermax`, `ertmax`, `ertlst`, and `erlst` need `duration`. Earlier versions added empty `volume` and `duration` columns to every concentration object and reported such parameters as not calculated.
+`PKNCAconc()` adds no `volume` or `duration` column when those arguments are not given (≥ 0.13.0), and the object's column map holds `NULL` for them. PKNCA 0.12.1 added a `volume` column of `NA` and a `duration` column of `0` to every concentration object, and `x$columns$volume` and `x$columns$duration` held the literal names `"volume"` and `"duration"`:
+
+```{r}
+# The plasma object was built without volume or duration
+names(o_conc_plasma$data)
+is.null(o_conc_plasma$columns$volume)
+is.null(o_conc_plasma$columns$duration)
+
+# The urine object names its volume column
+o_conc_urine$columns$volume
+```
+
+Code that reads `x$columns$volume` or `x$columns$duration` and passes it on should allow for `NULL`. Requesting a parameter that needs a sample volume (`ae`, `fe`, `volpk`, `clr.*`) from a `PKNCAconc()` object without `volume` is an error naming those parameters (`pknca_error_missing_conc_input`, ≥ 0.13.0); likewise the excretion-rate parameters `ermax`, `ertmax`, `ertlst`, and `erlst` need `duration`. PKNCA 0.12.1 reported such parameters as not calculated.
 
 ---
 
