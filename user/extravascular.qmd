@@ -247,7 +247,7 @@ as.data.frame(o_nca_tlag) |>
   arrange(subject)
 ```
 
-> For the Theoph dataset, tlag is 0 for all subjects (no lag). It becomes non-zero when the concentration-time profile shows a flat period after dosing before rising.
+> For the Theoph dataset, tlag is 0 for all subjects (no lag). It becomes non-zero when the concentration-time profile shows a flat period after dosing before rising. `tlag` skips missing concentrations, as `cmax` does (≥ 0.13.0): a missing value before or between the measured ones no longer makes it `NA`, and a profile whose concentrations never increase gives `NA` with the reason "Concentrations never increase" rather than stopping the calculation.
 
 ### Bioavailability (f.inf.obs and related)
 
@@ -547,6 +547,26 @@ o_data_blq <- PKNCAdata(
 ```
 
 On Theoph the per-phase rule reproduces the default results (the predose zeros sit before Tmax and are kept), while the global `"drop"` is a trap for intervals starting at the dose time: it removes the predose zeros too, so AUCs that start at 0 begin before the first remaining measurement and return `NA` with a warning.
+
+A numeric replacement after Tlast is now Tlast and Clast (≥ 0.13.0). Here subject 1's last sample (24.37 h) is set to 0 and replaced with 0.5 by the `last` rule:
+
+```{r}
+d_conc_blq_last <- d_conc |>
+  filter(subject == "1") |>
+  mutate(conc = ifelse(time > 24, 0, conc))
+o_nca_blq_last <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc_blq_last, conc ~ time | subject),
+  PKNCAdose(d_dose |> filter(subject == "1"), dose ~ time | subject),
+  intervals = data.frame(start = 0, end = Inf, tlast = TRUE, clast.obs = TRUE,
+                         auclast = TRUE, aucinf.obs = TRUE),
+  options = list(conc.blq = list(first = "keep", middle = "drop", last = 0.5))
+))
+as.data.frame(o_nca_blq_last) |>
+  filter(PPTESTCD %in% c("tlast", "clast.obs", "auclast", "aucinf.obs")) |>
+  select(PPTESTCD, PPORRES)
+```
+
+`auclast` already ended at the replaced point; `tlast` (24.37 h) and `clast.obs` (0.5) now do too, so `aucinf.obs` extrapolates from there (122.1). Before 0.13.0, `tlast` and `clast.obs` came from the data before the replacement (12.12 h and 5.94), and `aucinf.obs` added the tail from that earlier Clast to an AUClast that already ended at 24.37 h (152.3). A missing value after Tlast that a numeric `conc.na` replaces works the same way; the default `conc.blq` and `conc.na` options are unaffected. `cmax`, `tmax`, `tfirst`, and the other parameters that do not use these options still use the data before replacement.
 
 To use BLQ observations in half-life estimation rather than dropping them, see [Half-life calculation with Tobit regression](https://humanpred.github.io/pknca/articles/v06-half-life-calculation-tobit.html) (≥ 0.13.0).
 

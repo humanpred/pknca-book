@@ -113,7 +113,7 @@ as.data.frame(o_nca_ss) |>
 ### Cstart and Ctrough
 
 `cstart` is the concentration at the **start** of the interval (time = `start`). For steady state this equals the pre-dose trough.
-`ctrough` is the concentration at the **end** of the interval (time = `end`). At steady state the two are equal apart from measurement error; here they differ only by the simulated residual noise.
+`ctrough` is the concentration at the **end** of the interval (time = `end`). At steady state the two are equal apart from measurement error; here they differ only by the simulated residual noise. Both are correct for an interval that does not start at time 0 (≥ 0.13.0; with intervals of 0 to 12 and 12 to 24 h, earlier versions gave an `NA` `ctrough` and the concentration at 24 h as `cstart` for the second interval), as is the interval AUMC (`aumcint.*`), which is weighted by the time since `start`.
 
 ```{r}
 as.data.frame(o_nca_ss) |>
@@ -144,6 +144,8 @@ These describe how much concentrations vary within a dosing interval — importa
 | `ptr` | Cmax / Ctrough |
 | `deg.fluc` | (Cmax − Cmin) / Cav × 100% |
 | `swing` | (Cmax − Cmin) / Cmin × 100% |
+
+`deg.fluc` is calculated from `cav.last` (the earlier name `cav` still works with a deprecation warning). A missing `cmin` or `cmax` gives an `NA` `swing` (≥ 0.13.0; it stopped the whole `pk.nca()` run before), and a `cmin` of zero or below gives `Inf`.
 
 ```{r}
 as.data.frame(o_nca_ss) |>

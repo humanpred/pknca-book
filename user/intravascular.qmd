@@ -130,7 +130,7 @@ as.data.frame(o_nca_lm) |>
 
 ### C0 — extrapolated initial concentration
 
-For IV bolus, the true concentration at time 0 is not directly measured (the first sample is taken minutes later). When `c0` is requested, PKNCA tries a chain of methods and uses the first that succeeds: a measured, nonzero concentration at the dose time (`c0`); otherwise back-extrapolation of the semilog line through the first two measured post-dose concentrations (`logslope`); otherwise the first post-dose concentration (`c1`), then the minimum concentration (`cmin`), then zero (`set0`). Here the value at t = 0 is an imputed 0 rather than a measured concentration, so `logslope` supplies C0.
+For IV bolus, the true concentration at time 0 is not directly measured (the first sample is taken minutes later). When `c0` is requested, PKNCA tries a chain of methods and uses the first that succeeds: a measured, nonzero concentration at the dose time (`c0`); otherwise back-extrapolation of the semilog line through the first two measured post-dose concentrations (`logslope`); otherwise the first post-dose concentration (`c1`), then the minimum concentration (`cmin`), then zero (`set0`). Here the value at t = 0 is an imputed 0 rather than a measured concentration, so `logslope` supplies C0. With no measured concentration at all (every concentration missing), `c0` is `NA`, as `cmax` is, with a `pknca_warning_all_concentration_missing` warning (≥ 0.13.0; it was 0 from the `set0` step before).
 
 ```{r}
 iv_with_c0 <- data.frame(

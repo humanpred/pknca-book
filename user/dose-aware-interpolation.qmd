@@ -209,13 +209,16 @@ interp.extrap.conc.dose(
 
 ## How PKNCA uses `interp.extrap.conc.dose()` internally
 
-Within `pk.nca()`, the interval AUC and AUMC parameters (`aucint.*` and `aumcint.*`) call this function to estimate the concentration at the `start` and `end` of their window whenever dosing data are given (≥ 0.13.0); every `aucint`/`aumcint` parameter is dose-aware, and the former `.dose` variants are retired. You normally never call it directly. The rules that apply inside `pk.nca()` are:
+Within `pk.nca()`, the interval AUC and AUMC parameters (`aucint.*` and `aumcint.*`) call this function to estimate the concentration at the `start` and `end` of their window whenever dosing data are given (≥ 0.13.0); every `aucint`/`aumcint` parameter is dose-aware, and the former `.dose` variants are deprecated earlier names of the parameters without `.dose`. You normally never call it directly. The rules that apply inside `pk.nca()` are:
 
 - **Only the window boundaries are estimated**, and always as the concentration just before any dose at that time (`out.after = FALSE`). A concentration measured at the same time as a dose counts as measured before it.
 - **The profile ends at the next dose.** Concentrations measured after the first dose at or after `end` are not integrated and are not used to interpolate or extrapolate back into the window.
 - **A dose inside the window is integrated across** using the concentrations measured on either side of it; no concentration is imputed at that dose.
 - **The route and duration of each dose are used**, so an IV bolus inside the window is handled as a bolus, not as an extravascular dose.
+- **The interval's imputation applies** (≥ 0.13.0): within the interval the concentrations are the imputed ones, and when the imputation sets the concentration at the start, that value is used and the samples before the start are not.
 - **Without dosing data**, `pk.nca()` uses `interp.extrap.conc()` instead, and the `PPANMETH` column reports "Interpolation: not dose-aware (no dosing data)".
+
+`interp.extrap.conc.dose()` warns only about the times requested in `time.out` (≥ 0.13.0); before, a later IV bolus without a concentration after it gave "Cannot interpolate immediately after an IV bolus without a concentration next" even when only an earlier time was requested. A dose without a concentration before the next dose is skipped when interpolating from a dose to the next concentration, so two or more earlier doses with no concentration between them no longer stop the calculation.
 
 Because the window start is the concentration *before* the dose, an `aucint.*` window that starts at an IV bolus with no sample at that time starts from the pre-dose concentration rather than from a back-extrapolated C0. For IV bolus profiles, use the `aucivint.*` parameters, which back-extrapolate C0:
 
