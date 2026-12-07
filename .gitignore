@@ -7,6 +7,7 @@ _freeze/
 # R session artefacts
 .Rhistory
 .RData
+Rplots.pdf
 .Rproj.user/
 *.Rproj
 
