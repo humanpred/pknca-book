@@ -172,7 +172,8 @@ All available dose-normalized parameters, retrieved dynamically from the interva
 
 ```{r}
 cols <- get.interval.cols()
-dn_params <- names(cols)[endsWith(names(cols), ".dn")]
+dn_params <- setdiff(names(cols)[endsWith(names(cols), ".dn")],
+                     pknca_parameter_renames()$historical)
 data.frame(
   parameter       = dn_params,
   description     = sapply(cols[dn_params], function(x) x$desc),
@@ -180,9 +181,9 @@ data.frame(
 ) |> knitr::kable()
 ```
 
-Each `.dn` parameter is computed as `parameter / dose` where `dose` is the dose from the `PKNCAdose` object for that interval. In PKNCA ≥ 0.13.0 this includes renal clearance variants (`clr.last.dn`, `clr.obs.dn`, `clr.pred.dn`).
+Each `.dn` parameter is computed as `parameter / dose` where `dose` is the dose from the `PKNCAdose` object for that interval. The listing leaves out `cav.dn`, the deprecated earlier name of `cav.last.dn`. There are no dose-normalized renal clearances; divide `clr.*` by the dose with `pk.calc.dn()` (see the [Urine Excretion chapter](urine-excretion.qmd)). A dose of zero gives `NaN` with the reason "Dose is zero" when the parameter is also zero, and a missing dose gives `NA` with the reason "Dose is missing" (≥ 0.13.0).
 
-Request the `.dn` variants in the interval like any other parameter:
+Request the `.dn` variants in the interval like any other parameter. `cav.last.dn` needs a finite interval end, like `cav.last`, so it is not requested in this interval to infinity:
 
 ```{r}
 dn_interval <- data.frame(
@@ -198,7 +199,6 @@ dn_interval <- data.frame(
   cmin.dn         = TRUE,   # Cmin / dose
   aumclast.dn     = TRUE,   # AUMClast / dose
   clast.obs.dn    = TRUE,   # Clast.obs / dose
-  cav.last.dn          = TRUE,   # Cav / dose
   half.life       = TRUE    # needed for aucinf.pred
 )
 

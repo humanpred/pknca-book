@@ -183,6 +183,8 @@ lapply(head(cols, 5), function(x) x$depends)
 ```{r}
 # All dose-normalized parameters
 dn_params <- names(cols)[endsWith(names(cols), ".dn")]
+# Leave out the earlier names of renamed parameters (cav.dn)
+dn_params <- setdiff(dn_params, pknca_parameter_renames()$historical)
 cat("Dose-normalized parameters:\n")
 cat(paste(" -", dn_params), sep = "\n")
 ```

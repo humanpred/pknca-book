@@ -104,7 +104,7 @@ Each entry contains:
 | `formula`, `formula_note` | LaTeX formula and note for documentation; `formula_note` is the `PPANMETH` fallback (≥ 0.13.0) |
 | `tier`, `selection` | Classification for automatic interval selection (≥ 0.13.0) |
 
-The registry has no `sparse` field (≥ 0.13.0): `add.interval.col(sparse = TRUE)` is retired and is an error. Whether a parameter needs sparse data is derived from the registration (a `FUN_sparse` and no `FUN`) and reported by `pknca_parameter_table()`, together with each parameter's concept, tier, and route and dosing contexts. After `pk.nca()` first uses an entry, it can also carry internal cached fields (`requires_*` and `arg_spec`) that are not part of the registration.
+The registry has no `sparse` field (≥ 0.13.0): `add.interval.col(sparse = TRUE)` is retired and is an error. Whether a parameter needs sparse data is derived from the registration (a `FUN_sparse` and no `FUN`) and reported by `pknca_parameter_table()`, together with each parameter's concept, tier, and route and dosing contexts. Running an NCA does not change what `get.interval.cols()` returns (≥ 0.13.0).
 
 ## formalsmap
 

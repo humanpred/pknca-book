@@ -273,6 +273,8 @@ as.data.frame(o_nca_vss) |>
   arrange(subject, PPTESTCD)
 ```
 
+Requesting `vss.inf.obs` and `vss.inf.pred` together, to compare them, mixes the AUCinf,obs and AUCinf,pred bases, so `PKNCAdata()` and `pk.nca()` warn (`pknca_warning_interval_inconsistent_parameters`, ≥ 0.13.0; see [Validating intervals](intervals.qmd#validating-intervals)); the MRT example below warns the same way.
+
 ### Mean residence time (MRT)
 
 | Parameter | Meaning |
