@@ -454,9 +454,9 @@ The average concentration is an AUC divided by the interval duration, and since 
 
 ```{r}
 # One row per AUC basis
-cav_basis <- data.frame(start = 0, end = 24,
+d_cav_basis <- data.frame(start = 0, end = 24,
                         cav.last = c(TRUE, FALSE), cav.all = c(FALSE, TRUE))
-as.data.frame(pk.nca(PKNCAdata(o_conc, o_dose, intervals = cav_basis))) |>
+as.data.frame(pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_cav_basis))) |>
   filter(grepl("^cav", PPTESTCD)) |>
   select(start, end, PPTESTCD, PPORRES)
 ```
