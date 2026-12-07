@@ -230,8 +230,8 @@ pext_interval <- data.frame(
   end          = Inf,
   auclast      = TRUE,
   aucinf.obs   = TRUE,
-  aucpext.obs  = TRUE,
-  aucpext.pred = TRUE
+  aucpext.inf.obs  = TRUE,
+  aucpext.inf.pred = TRUE
 )
 
 o_nca_pext <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = pext_interval))
@@ -245,7 +245,7 @@ Here about 31.5% of `aucinf.obs` is extrapolated — well above the conventional
 ```{r}
 o_nca_pext_excl <- exclude(
   o_nca_pext,
-  reason = "aucpext.obs > 20%",
+  reason = "aucpext.inf.obs > 20%",
   FUN    = exclude_nca_max.aucinf.pext()
 )
 
@@ -369,7 +369,7 @@ These interval parameters are requested the same way as AUCs and often accompany
 
 ### AUC above a threshold (`aucabove.*`)
 
-`aucabove.*` computes the area under the curve above a reference concentration — useful for quantifying exposure above a minimum effective concentration (for the duration above it, see `time_above`).
+`aucabove.*` computes the area under the curve above a reference concentration — useful for quantifying exposure above a minimum effective concentration (for the duration above it, see `time.above`).
 
 | Parameter | Reference concentration |
 |---|---|
@@ -395,23 +395,23 @@ as.data.frame(o_nca_above) |>
   select(PPTESTCD, PPORRES)
 ```
 
-### Time above a threshold (`time_above`)
+### Time above a threshold (`time.above`)
 
-`time_above` computes the total duration (in time units) for which the concentration exceeds a specified threshold. The threshold is set via the `conc_above` column in the intervals data frame.
+`time.above` computes the total duration (in time units) for which the concentration exceeds a specified threshold. The threshold is set via the `conc_above` column in the intervals data frame.
 
 ```{r}
 # Time above 2 mg/L
 time_above_interval <- data.frame(
   start      = 0,
   end        = Inf,
-  time_above = TRUE,
+  time.above = TRUE,
   conc_above = 2       # threshold concentration (same units as your data)
 )
 
 o_nca_ta <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = time_above_interval))
 
 as.data.frame(o_nca_ta) |>
-  filter(PPTESTCD == "time_above") |>
+  filter(PPTESTCD == "time.above") |>
   select(PPTESTCD, PPORRES)
 ```
 

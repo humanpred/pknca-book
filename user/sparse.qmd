@@ -174,7 +174,7 @@ This pairing is set with the `spread_for` argument of `PKNCA.set.summary()` (≥
 
 ## Derived parameters
 
-Because the sparse estimate is stored under the standard parameter name, every parameter derived from an AUC picks it up by name (≥ 0.13.0): `cl.last` divides the dose by the sparse `auclast`, `mrt.last` divides `aumclast` by `auclast`, `cl.obs` divides the dose by the sparse `aucinf.obs`, and so on down the usual derived graph.
+Because the sparse estimate is stored under the standard parameter name, every parameter derived from an AUC picks it up by name (≥ 0.13.0): `cl.last` divides the dose by the sparse `auclast`, `mrt.last` divides `aumclast` by `auclast`, `cl.inf.obs` divides the dose by the sparse `aucinf.obs`, and so on down the usual derived graph.
 
 ```{r}
 o_nca_derived <- pk.nca(PKNCAdata(
@@ -183,7 +183,7 @@ o_nca_derived <- pk.nca(PKNCAdata(
     start = 0, end = Inf,
     aumclast = TRUE, cl.last = TRUE, mrt.last = TRUE, kel.last = TRUE,
     vss.last = TRUE, vz.last = TRUE, lambda.z = TRUE,
-    cl.obs = TRUE, mrt.obs = TRUE, vz.obs = TRUE
+    cl.inf.obs = TRUE, mrt.inf.obs = TRUE, vz.inf.obs = TRUE
   ),
   impute = "start_conc0"
 ))
@@ -191,7 +191,7 @@ o_nca_derived <- pk.nca(PKNCAdata(
 as.data.frame(o_nca_derived) |>
   filter(PPTESTCD %in% c("auclast", "aumclast", "aucinf.obs", "aumcinf.obs", "lambda.z",
                          "cl.last", "mrt.last", "kel.last", "vss.last", "vz.last",
-                         "cl.obs", "mrt.obs", "vz.obs")) |>
+                         "cl.inf.obs", "mrt.inf.obs", "vz.inf.obs")) |>
   select(PPTESTCD, PPORRES)
 ```
 
@@ -223,7 +223,7 @@ d_hl <- bind_rows(
   .id = "hl_method"
 )
 d_hl |>
-  filter(PPTESTCD %in% c("half.life", "lambda.z.time.last", "lambda.z.n.points", "lambda.z.n.points_blq")) |>
+  filter(PPTESTCD %in% c("half.life", "lambda.z.time.last", "lambda.z.n.points", "lambda.z.n.points.blq")) |>
   select(hl_method, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = hl_method, values_from = PPORRES)
 ```

@@ -62,8 +62,8 @@ ev_intervals <- data.frame(
   aucinf.obs  = TRUE,
   half.life   = TRUE,
   lambda.z    = TRUE,
-  cl.obs      = TRUE,   # apparent CL (= CL/F for EV)
-  vz.obs      = TRUE    # apparent Vz (= Vz/F for EV)
+  cl.inf.obs      = TRUE,   # apparent CL (= CL/F for EV)
+  vz.inf.obs      = TRUE    # apparent Vz (= Vz/F for EV)
 )
 
 o_data <- PKNCAdata(o_conc, o_dose, intervals = ev_intervals)
@@ -90,11 +90,11 @@ as.data.frame(o_nca) |>
 | `tlast` | Last time with a measurable concentration |
 | `clast.obs` | Observed concentration at `tlast` |
 | `clast.pred` | Predicted concentration at `tlast` (from λz fit) |
-| `count_conc` | Number of non-missing concentrations (including BLQ) |
-| `count_conc_measured` | Number of concentrations above LOQ (non-BLQ) |
+| `count.conc` | Number of non-missing concentrations (including BLQ) |
+| `count.conc.measured` | Number of concentrations above LOQ (non-BLQ) |
 | `lambda.z.time.last` | Last timepoint used in the λz regression |
 
-Both counts are taken after imputation and do not distinguish imputed from measured values: an imputed zero (`start_conc0`) adds to `count_conc` but not to `count_conc_measured`, while a concentration carried to the start (`start_predose`) adds to both. To count only measured samples, calculate the counts in an interval without imputation.
+Both counts are taken after imputation and do not distinguish imputed from measured values: an imputed zero (`start_conc0`) adds to `count.conc` but not to `count.conc.measured`, while a concentration carried to the start (`start_predose`) adds to both. To count only measured samples, calculate the counts in an interval without imputation.
 
 ```{r}
 lm_interval <- data.frame(
@@ -108,15 +108,15 @@ lm_interval <- data.frame(
   tlast               = TRUE,
   clast.obs           = TRUE,
   clast.pred          = TRUE,
-  count_conc          = TRUE,
-  count_conc_measured = TRUE
+  count.conc          = TRUE,
+  count.conc.measured = TRUE
 )
 
 o_nca_lm <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = lm_interval))
 
 as.data.frame(o_nca_lm) |>
   filter(PPTESTCD %in% c("cmax","tmax","cmin","tmin","tfirst","tlast",
-                          "clast.obs","clast.pred","count_conc","count_conc_measured")) |>
+                          "clast.obs","clast.pred","count.conc","count.conc.measured")) |>
   select(subject, PPTESTCD, PPORRES) |>
   arrange(subject, PPTESTCD)
 ```
@@ -143,14 +143,14 @@ The option has no effect here because no Theoph subject reaches its maximum conc
 
 ### AUC variants
 
-The AUC family covers exposure to the last measurable concentration (`auclast`) and exposure extrapolated to infinity using either the observed or the λz-predicted Clast (`aucinf.obs` / `aucinf.pred`), with `aucpext.obs` reporting how much of AUCinf was extrapolated. See the [AUC chapter](auc-methods.qmd) for the full AUC family and the integration methods behind it.
+The AUC family covers exposure to the last measurable concentration (`auclast`) and exposure extrapolated to infinity using either the observed or the λz-predicted Clast (`aucinf.obs` / `aucinf.pred`), with `aucpext.inf.obs` reporting how much of AUCinf was extrapolated. See the [AUC chapter](auc-methods.qmd) for the full AUC family and the integration methods behind it.
 
 | Parameter | Meaning |
 |---|---|
 | `auclast` | AUC from 0 to last measurable concentration |
 | `aucinf.obs` | AUC extrapolated to ∞ (using observed Clast) |
 | `aucinf.pred` | AUC extrapolated to ∞ (using predicted Clast) |
-| `aucpext.obs` | % of AUCinf that is extrapolated |
+| `aucpext.inf.obs` | % of AUCinf that is extrapolated |
 
 ```{r}
 auc_params <- data.frame(
@@ -159,14 +159,14 @@ auc_params <- data.frame(
   auclast      = TRUE,
   aucinf.obs   = TRUE,
   aucinf.pred  = TRUE,
-  aucpext.obs  = TRUE
+  aucpext.inf.obs  = TRUE
 )
 
 o_data_auc <- PKNCAdata(o_conc, o_dose, intervals = auc_params)
 o_nca_auc  <- pk.nca(o_data_auc)
 
 as.data.frame(o_nca_auc) |>
-  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "aucinf.pred", "aucpext.obs")) |>
+  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "aucinf.pred", "aucpext.inf.obs")) |>
   select(subject, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
   arrange(subject)
@@ -227,8 +227,8 @@ For extravascular dosing the fraction absorbed (F) is unknown, so clearance and 
 
 | Parameter | Meaning |
 |---|---|
-| `cl.obs` | Apparent clearance = Dose / AUCinf.obs (this is CL/F) |
-| `vz.obs` | Apparent volume = CL.obs / λz (this is Vz/F) |
+| `cl.inf.obs` | Apparent clearance = Dose / AUCinf.obs (this is CL/F) |
+| `vz.inf.obs` | Apparent volume = CL.obs / λz (this is Vz/F) |
 
 Each clearance and volume is available for every AUC basis, named by its suffix: `.obs` and `.pred` (AUCinf with observed or predicted Clast), `.last` (AUClast), `.all` (AUCall), and `.int.last`, `.int.all`, `.int.inf.obs`, `.int.inf.pred` (the interval AUCs, `aucint.*`). PKNCA 0.13.0 completed these families for `cl.*`, `vz.*`, `vss.*`, `mrt.*`, and `kel.*` (for example `vz.last`, `vss.int.last`, `mrt.int.inf.obs`); the full list is printed at the end of this chapter.
 
@@ -249,20 +249,20 @@ as.data.frame(o_nca_tlag) |>
 
 > For the Theoph dataset, tlag is 0 for all subjects (no lag). It becomes non-zero when the concentration-time profile shows a flat period after dosing before rising.
 
-### Bioavailability (f.obs and related)
+### Bioavailability (f.inf.obs and related)
 
-Bioavailability (`pk.calc.f()`) compares this administration with a reference administration, so it needs two profiles — see the [Bioavailability](#bioavailability) section below. The parameter formerly named `f` is `f.obs` since PKNCA 0.13.0 (requesting `f` is an error), alongside `f.pred`, `f.last`, and the interval-based `f.int.*`.
+Bioavailability (`pk.calc.f()`) compares this administration with a reference administration, so it needs two profiles — see the [Bioavailability](#bioavailability) section below. The parameter formerly named `f` is `f.inf.obs` since PKNCA 0.13.0 (requesting `f` is an error), alongside `f.inf.pred`, `f.last`, and the interval-based `f.int.*`.
 
 ### Volume at steady state (Vss)
 
-Vss is computed from CL and MRT, so for extravascular dosing `vss.obs` and `vss.pred` are the apparent Vss (i.e., Vss/F). `vss.last` uses MRTlast instead of the extrapolated MRT.
+Vss is computed from CL and MRT, so for extravascular dosing `vss.inf.obs` and `vss.inf.pred` are the apparent Vss (i.e., Vss/F). `vss.last` uses MRTlast instead of the extrapolated MRT.
 
 ```{r}
 vss_params <- data.frame(
   start    = 0,
   end      = Inf,
-  vss.obs  = TRUE,   # apparent Vss = CL.obs × MRT.obs
-  vss.pred = TRUE,
+  vss.inf.obs  = TRUE,   # apparent Vss = CL.obs × MRT.obs
+  vss.inf.pred = TRUE,
   vss.last = TRUE    # uses MRTlast
 )
 
@@ -278,15 +278,15 @@ as.data.frame(o_nca_vss) |>
 | Parameter | Meaning |
 |---|---|
 | `mrt.last` | AUMC(0–last) / AUC(0–last) |
-| `mrt.obs` | AUMC(0–∞) / AUC(0–∞), observed Clast |
-| `mrt.pred` | AUMC(0–∞) / AUC(0–∞), predicted Clast |
+| `mrt.inf.obs` | AUMC(0–∞) / AUC(0–∞), observed Clast |
+| `mrt.inf.pred` | AUMC(0–∞) / AUC(0–∞), predicted Clast |
 
 ```{r}
 mrt_ev_params <- data.frame(
   start    = 0, end = Inf,
   mrt.last = TRUE,
-  mrt.obs  = TRUE,
-  mrt.pred = TRUE
+  mrt.inf.obs  = TRUE,
+  mrt.inf.pred = TRUE
 )
 o_nca_mrt_ev <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = mrt_ev_params))
 as.data.frame(o_nca_mrt_ev) |>
@@ -304,20 +304,20 @@ All extravascular effective half-life and elimination rate constant variants:
 | Parameter | Based on |
 |---|---|
 | `thalf.eff.last` | `mrt.last` |
-| `thalf.eff.obs` | `mrt.obs` |
-| `thalf.eff.pred` | `mrt.pred` |
-| `kel.obs` | 1 / `mrt.obs` |
-| `kel.pred` | 1 / `mrt.pred` |
+| `thalf.eff.inf.obs` | `mrt.inf.obs` |
+| `thalf.eff.inf.pred` | `mrt.inf.pred` |
+| `kel.inf.obs` | 1 / `mrt.inf.obs` |
+| `kel.inf.pred` | 1 / `mrt.inf.pred` |
 | `kel.last` | 1 / `mrt.last` |
 
 ```{r}
 eff_params <- data.frame(
   start           = 0, end = Inf,
   thalf.eff.last  = TRUE,
-  thalf.eff.obs   = TRUE,
-  thalf.eff.pred  = TRUE,
-  kel.obs         = TRUE,
-  kel.pred        = TRUE,
+  thalf.eff.inf.obs   = TRUE,
+  thalf.eff.inf.pred  = TRUE,
+  kel.inf.obs         = TRUE,
+  kel.inf.pred        = TRUE,
   kel.last        = TRUE
 )
 
@@ -423,16 +423,16 @@ With a single interval row the per-interval column reproduces the global setting
 
 ## Bioavailability
 
-Bioavailability (F) compares the dose-normalized exposure of the extravascular dose with an IV reference (absolute F) or another formulation (relative F). Since PKNCA 0.13.0 it is a *secondary parameter* calculated in the same `pk.nca()` run as the AUCs: the intervals carry a treatment (or route, or formulation) grouping column, the test intervals request `f.obs`, and the reference profile is named with `PKNCAdata(group_ref = )`, an `f.obs_ref` pointer, or `interval_add_secondary()`. `f.obs` takes the reference dose and AUCinf,obs from the reference interval and the test dose (`totdose`) and AUCinf,obs from its own interval; `dose2`/`auc2` interval columns, used by older workarounds, are ignored. Variants name the AUC they are built on:
+Bioavailability (F) compares the dose-normalized exposure of the extravascular dose with an IV reference (absolute F) or another formulation (relative F). Since PKNCA 0.13.0 it is a *secondary parameter* calculated in the same `pk.nca()` run as the AUCs: the intervals carry a treatment (or route, or formulation) grouping column, the test intervals request `f.inf.obs`, and the reference profile is named with `PKNCAdata(group_ref = )`, an `f.obs_ref` pointer, or `interval_add_secondary()`. `f.inf.obs` takes the reference dose and AUCinf,obs from the reference interval and the test dose (`totdose`) and AUCinf,obs from its own interval; `dose2`/`auc2` interval columns, used by older workarounds, are ignored. Variants name the AUC they are built on:
 
 | Parameter | AUC basis |
 |---|---|
-| `f.obs` | `aucinf.obs` (formerly `f`) |
-| `f.pred` | `aucinf.pred` |
+| `f.inf.obs` | `aucinf.obs` (formerly `f`) |
+| `f.inf.pred` | `aucinf.pred` |
 | `f.last` | `auclast` |
-| `f.int.last`, `f.int.all`, `f.int.obs`, `f.int.pred` | `aucint.last`, `aucint.all`, `aucint.inf.obs`, `aucint.inf.pred` |
+| `f.int.last`, `f.int.all`, `f.int.inf.obs`, `f.int.inf.pred` | `aucint.last`, `aucint.all`, `aucint.inf.obs`, `aucint.inf.pred` |
 
-Theoph has no reference administration, so the worked example — an IV and oral crossover with `f.obs` and `f.last` checked by hand — is in the [Secondary Parameters chapter](secondary-parameters.qmd#bioavailability). The same chapter covers food-effect ratios (`ratio.cmax`, `ratio.aucinf.obs`) for comparing fed and fasted extravascular doses.
+Theoph has no reference administration, so the worked example — an IV and oral crossover with `f.inf.obs` and `f.last` checked by hand — is in the [Secondary Parameters chapter](secondary-parameters.qmd#bioavailability). The same chapter covers food-effect ratios (`ratio.cmax`, `ratio.aucinf.obs`) for comparing fed and fasted extravascular doses.
 
 ---
 
@@ -585,7 +585,7 @@ o_data_u <- PKNCAdata(o_conc_u, o_dose_u, intervals = ev_intervals, units = unit
 o_nca_u  <- pk.nca(o_data_u)
 
 as.data.frame(o_nca_u) |>
-  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "cl.obs", "half.life")) |>
+  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "cl.inf.obs", "half.life")) |>
   select(subject, PPTESTCD, PPORRES) |>
   arrange(subject, PPTESTCD)
 ```
@@ -618,10 +618,10 @@ interval_cols <- get.interval.cols()
 ev_relevant <- c(
   # Concentration / time landmarks
   "cmax", "tmax", "cmin", "tmin", "tfirst", "tlast", "tlag",
-  "clast.obs", "clast.pred", "count_conc", "count_conc_measured",
+  "clast.obs", "clast.pred", "count.conc", "count.conc.measured",
   # AUC family
   "auclast", "aucall", "aucinf.obs", "aucinf.pred",
-  "aucpext.obs", "aucpext.pred",
+  "aucpext.inf.obs", "aucpext.inf.pred",
   "aucint.last", "aucint.all", "aucint.inf.obs", "aucint.inf.pred",
   # AUMC
   "aumclast", "aumcall", "aumcinf.obs", "aumcinf.pred",
@@ -630,22 +630,22 @@ ev_relevant <- c(
   "half.life", "lambda.z", "lambda.z.n.points", "lambda.z.time.first", "lambda.z.time.last",
   "r.squared", "adj.r.squared", "span.ratio",
   # Clearance (apparent)
-  "cl.obs", "cl.pred", "cl.last", "cl.all",
+  "cl.inf.obs", "cl.inf.pred", "cl.last", "cl.all",
   "cl.int.last", "cl.int.all", "cl.int.inf.obs", "cl.int.inf.pred",
   # Volume (apparent)
-  "vz.obs", "vz.pred", "vz.last", "vz.all",
+  "vz.inf.obs", "vz.inf.pred", "vz.last", "vz.all",
   "vz.int.last", "vz.int.all", "vz.int.inf.obs", "vz.int.inf.pred",
-  "vss.obs", "vss.pred", "vss.last", "vss.all",
+  "vss.inf.obs", "vss.inf.pred", "vss.last", "vss.all",
   "vss.int.last", "vss.int.all", "vss.int.inf.obs", "vss.int.inf.pred",
   # MRT
-  "mrt.last", "mrt.obs", "mrt.pred", "mrt.all",
+  "mrt.last", "mrt.inf.obs", "mrt.inf.pred", "mrt.all",
   "mrt.int.last", "mrt.int.all", "mrt.int.inf.obs", "mrt.int.inf.pred",
   # Effective half-life / kel
-  "thalf.eff.last", "thalf.eff.obs", "thalf.eff.pred",
-  "kel.obs", "kel.pred", "kel.last", "kel.all",
+  "thalf.eff.last", "thalf.eff.inf.obs", "thalf.eff.inf.pred",
+  "kel.inf.obs", "kel.inf.pred", "kel.last", "kel.all",
   "kel.int.last", "kel.int.all", "kel.int.inf.obs", "kel.int.inf.pred",
   # Bioavailability (secondary parameters; need a reference interval)
-  "f.obs", "f.pred", "f.last", "f.int.last", "f.int.all", "f.int.obs", "f.int.pred",
+  "f.inf.obs", "f.inf.pred", "f.last", "f.int.last", "f.int.all", "f.int.inf.obs", "f.int.inf.pred",
   # Dose-normalized
   "auclast.dn", "aucinf.obs.dn", "cmax.dn", "clast.obs.dn"
 )
@@ -665,7 +665,7 @@ nrow(d_ev_params)
 head(d_ev_params[, c("parameter", "concept", "tier", "sparse", "secondary")])
 ```
 
-The `sparse` column flags outputs that apply to sparse sampling (such as the standard error `auclast_se`), and `secondary` flags parameters that need a reference interval, such as `f.obs`.
+The `sparse` column flags outputs that apply to sparse sampling (such as the standard error `auclast_se`), and `secondary` flags parameters that need a reference interval, such as `f.inf.obs`.
 
 
 ---

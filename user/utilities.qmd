@@ -222,13 +222,13 @@ get.parameter.deps("half.life")
 For the opposite direction, `recursive = TRUE` (≥ 0.13.0) returns what a parameter is calculated from, following each dependency back to the raw inputs (such as `conc`, `time`, and `dose`) and the arguments of the calculation functions along the way, including the options they read:
 
 ```{r}
-get.parameter.deps("vss.obs", recursive = TRUE)
+get.parameter.deps("vss.inf.obs", recursive = TRUE)
 ```
 
 The registry entry lists only the direct dependencies:
 
 ```{r}
-get.interval.cols()[["vss.obs"]]$depends
+get.interval.cols()[["vss.inf.obs"]]$depends
 ```
 
 ---

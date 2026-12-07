@@ -72,7 +72,7 @@ o_data_theoph <- PKNCAdata(o_conc_theoph, o_dose_theoph)
 show_intervals(o_data_theoph$intervals) |> head(3)
 ```
 
-Each subject gets one interval from the dose to infinity. That interval requests `auclast`, `aucinf.obs`, `cmax`, `tmax`, `tlag`, `half.life`, `aucpext.obs`, `cl.obs`, and `count_conc`, with `start_predose_conc0` imputation. That imputation carries a predose sample to the dose time, or imputes a concentration of 0 there if there is none.
+Each subject gets one interval from the dose to infinity. That interval requests `auclast`, `aucinf.obs`, `cmax`, `tmax`, `tlag`, `half.life`, `aucpext.inf.obs`, `cl.inf.obs`, and `count.conc`, with `start_predose_conc0` imputation. That imputation carries a predose sample to the dose time, or imputes a concentration of 0 there if there is none.
 
 ::: {.callout-important}
 ## Default results changed in 0.13.0
@@ -81,7 +81,7 @@ Before 0.13.0, single-dose data got two automatic intervals, AUClast over 0 to 2
 
 - There is no separate 0 to 24 AUClast, so the interval no longer assumes that time is in hours.
 - **AUC values change when no sample sits at the dose time.** The concentration at the dose is now imputed, so AUClast is integrated from the dose instead of from the first sample.
-- The default parameters gain `tlag`, `count_conc`, `aucpext.obs`, and `cl.obs`.
+- The default parameters gain `tlag`, `count.conc`, `aucpext.inf.obs`, and `cl.inf.obs`.
 :::
 
 ### Going back to the legacy parameter lists
@@ -146,13 +146,13 @@ The generated intervals are an ordinary interval specification, so they can be e
 ```{r}
 o_data_qd_md <- interval_add_param(
   o_data_qd,
-  param = c("mrt.md.obs", "vss.md.obs"),
+  param = c("mrt.md.inf.obs", "vss.md.inf.obs"),
   target_groups = data.frame(start = 144, end = 168)
 )
 
 pk.nca(o_data_qd_md) |>
   as.data.frame() |>
-  filter(PPTESTCD %in% c("mrt.md.obs", "vss.md.obs")) |>
+  filter(PPTESTCD %in% c("mrt.md.inf.obs", "vss.md.inf.obs")) |>
   select(ID, start, end, PPTESTCD, PPORRES)
 ```
 
@@ -363,7 +363,7 @@ show_intervals(o_data_indo$intervals) |> head(2)
 
 pk.nca(o_data_indo) |>
   as.data.frame() |>
-  filter(Subject == 1, PPTESTCD %in% c("c0", "auclast", "aucinf.obs", "cl.obs")) |>
+  filter(Subject == 1, PPTESTCD %in% c("c0", "auclast", "aucinf.obs", "cl.inf.obs")) |>
   select(Subject, start, end, PPTESTCD, PPORRES, PPANMETH)
 ```
 
@@ -412,7 +412,7 @@ tryCatch(
 | `pknca_warning_tau_regimen_change` | The regimen changes within the dose times; includes the regimen table |
 | `pknca_warning_intervals_by_segment` | Intervals were chosen per segment after a change of regimen (also a `pknca_warning_tau_regimen_change`) |
 | `pknca_warning_intervals_nominal_restart` | Nominal times restart at each dose, so actual times were used to judge dense sampling |
-| `pknca_warning_tau_undetermined` | `pk.nca()` could not find τ for a multiple-dose parameter such as `mrt.md.obs`; the parameter is `NA` (add a `tau` column to the intervals) |
+| `pknca_warning_tau_undetermined` | `pk.nca()` could not find τ for a multiple-dose parameter such as `mrt.md.inf.obs`; the parameter is `NA` (add a `tau` column to the intervals) |
 | `pknca_warning_no_tau_for_intervals` | τ could not be found, so no steady-state interval was generated for the last dose |
 | `pknca_warning_no_dose_times_for_group` | A concentration group has no dose rows |
 | `pknca_warning_no_intervals_limited_data` | A group got no automatically generated interval (for example, no sample after its dose) |

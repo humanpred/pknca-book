@@ -17,8 +17,8 @@ Urine NCA characterizes how much drug is excreted in urine over time. Key parame
 |---|---|---|
 | `ae` | Σ(concentration × volume) | Amount excreted in urine (mass) |
 | `fe` | ae / dose | Fraction of dose excreted unchanged |
-| `clr.obs` | ae / AUCinf.obs | Renal clearance — using observed Clast |
-| `clr.pred` | ae / AUCinf.pred | Renal clearance — using predicted Clast |
+| `clr.inf.obs` | ae / AUCinf.obs | Renal clearance — using observed Clast |
+| `clr.inf.pred` | ae / AUCinf.pred | Renal clearance — using predicted Clast |
 | `clr.last` | ae / AUClast | Renal clearance — no extrapolation |
 
 Renal clearance needs values from two profiles (the urine amount and the plasma AUC), which makes `clr.*` a *secondary parameter*. Since PKNCA 0.13.0 it is calculated in the same `pk.nca()` call as the rest of the analysis (shown below); the [Secondary Parameters chapter](secondary-parameters.qmd) explains the linkage in general.
@@ -112,7 +112,7 @@ o_conc_all <- PKNCAconc(d_conc_all, conc ~ time | specimen + Subject,
                         volume = "volume_L")
 ```
 
-The interval specification has one row per specimen. The plasma profile has no sample at the dose time, so the plasma row imputes a zero there (`impute` column, used through `PKNCAdata(impute = "impute")`); the urine row imputes nothing, because adding a concentration at the start of a urine collection is not meaningful. `interval_add_secondary()` then requests `clr.last` and `clr.obs` on the urine row and points them at the plasma row:
+The interval specification has one row per specimen. The plasma profile has no sample at the dose time, so the plasma row imputes a zero there (`impute` column, used through `PKNCAdata(impute = "impute")`); the urine row imputes nothing, because adding a concentration at the start of a urine collection is not meaningful. `interval_add_secondary()` then requests `clr.last` and `clr.inf.obs` on the urine row and points them at the plasma row:
 
 ```{r}
 d_intervals_renal <-
@@ -128,7 +128,7 @@ d_intervals_renal <-
   ) |>
   interval_add_secondary(param = "clr.last",
                          reference = data.frame(specimen = "plasma")) |>
-  interval_add_secondary(param = "clr.obs",
+  interval_add_secondary(param = "clr.inf.obs",
                          reference = data.frame(specimen = "plasma"))
 
 o_data_renal <- PKNCAdata(o_conc_all, o_dose,
@@ -136,7 +136,7 @@ o_data_renal <- PKNCAdata(o_conc_all, o_dose,
 o_nca_renal  <- pk.nca(o_data_renal)
 
 results <- as.data.frame(o_nca_renal) |>
-  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "ae", "fe", "clr.obs", "clr.last")) |>
+  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "ae", "fe", "clr.inf.obs", "clr.last")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
   arrange(Subject)
@@ -144,9 +144,9 @@ results <- as.data.frame(o_nca_renal) |>
 results
 ```
 
-The plasma AUCs and the urine amounts come from their own rows, and `clr.obs` and `clr.last` are reported on the urine row that requested them (`as.data.frame(o_nca_renal)` shows each result's `specimen`, and a `specimen_ref` column naming the plasma profile it used). Request `clr.pred` the same way to divide by AUCinf,pred. `fe` and `clr.*` are calculated even when `ae` is not requested.
+The plasma AUCs and the urine amounts come from their own rows, and `clr.inf.obs` and `clr.last` are reported on the urine row that requested them (`as.data.frame(o_nca_renal)` shows each result's `specimen`, and a `specimen_ref` column naming the plasma profile it used). Request `clr.inf.pred` the same way to divide by AUCinf,pred. `fe` and `clr.*` are calculated even when `ae` is not requested.
 
-When the plasma profile needs no per-interval setting, even the plasma row and the linkage can be left out: requesting `clr.obs` on a urine interval alone makes `pk.nca()` find the plasma profile and create the interval it needs, reported with a message. That derivation, `group_ref` for choosing among several candidate profiles, and how units are composed for a renal clearance whose amount and AUC have different units are covered in the [Secondary Parameters chapter](secondary-parameters.qmd).
+When the plasma profile needs no per-interval setting, even the plasma row and the linkage can be left out: requesting `clr.inf.obs` on a urine interval alone makes `pk.nca()` find the plasma profile and create the interval it needs, reported with a message. That derivation, `group_ref` for choosing among several candidate profiles, and how units are composed for a renal clearance whose amount and AUC have different units are covered in the [Secondary Parameters chapter](secondary-parameters.qmd).
 
 A renal clearance with no AUC to divide by (no reference interval and none derivable) is `NA` with the reason in the `exclude` column. Before 0.13.0 it silently divided by zero and reported `Inf`.
 
@@ -159,7 +159,7 @@ For a real IV analysis, back-extrapolate C0 instead — see the [Intravascular](
 ```{r}
 results |>
   mutate(across(where(is.numeric), \(x) round(x, 3))) |>
-  select(Subject, ae, fe, clr.obs, clr.last) |>
+  select(Subject, ae, fe, clr.inf.obs, clr.last) |>
   knitr::kable(
     col.names = c("Subject", "Ae (mg)", "fe", "CLr.obs (L/h)", "CLr.last (L/h)"),
     caption = "Urine NCA results — simulated IV bolus (dose = 100 mg)"
@@ -169,8 +169,8 @@ results |>
 **Interpretation guide:**
 
 - `fe` near 0.9 means ~90% of the dose is renally excreted unchanged — renal excretion dominates elimination for this simulated drug. A low `fe` would instead point to metabolism or other elimination routes.
-- `clr.obs` ≈ GFR (120 mL/min = 7.2 L/h) suggests renal filtration; higher values indicate active secretion.
-- `clr.last` > `clr.obs` because the same Ae is divided by the smaller AUClast; the gap grows when sampling misses late elimination.
+- `clr.inf.obs` ≈ GFR (120 mL/min = 7.2 L/h) suggests renal filtration; higher values indicate active secretion.
+- `clr.last` > `clr.inf.obs` because the same Ae is divided by the smaller AUClast; the gap grows when sampling misses late elimination.
 
 ---
 
@@ -271,8 +271,8 @@ The dose-normalized renal clearances are in the parameter registry:
 | Parameter | Definition |
 |---|---|
 | `clr.last.dn` | `clr.last / dose` |
-| `clr.obs.dn` | `clr.obs / dose` |
-| `clr.pred.dn` | `clr.pred / dose` |
+| `clr.obs.dn` | `clr.inf.obs / dose` |
+| `clr.pred.dn` | `clr.inf.pred / dose` |
 
 ::: {.callout-warning}
 In the PKNCA development version this book documents, requesting `clr.last.dn`, `clr.obs.dn`, or `clr.pred.dn` in an interval specification stops `pk.nca()` with the error "The secondary parameter 'clr.last.dn' has arguments not covered by formalsmap (dose)". Calculate `clr.*` in the run and divide by the dose with `pk.calc.dn()`, as below.
@@ -282,9 +282,9 @@ In the PKNCA development version this book documents, requesting `clr.last.dn`, 
 clr_dn <- results |>   # one-run renal clearance results from above
   mutate(
     clr.last.dn = pk.calc.dn(clr.last, 100),  # dose = 100 mg
-    clr.obs.dn  = pk.calc.dn(clr.obs, 100)
+    clr.obs.dn  = pk.calc.dn(clr.inf.obs, 100)
   ) |>
-  select(Subject, clr.last, clr.obs, clr.last.dn, clr.obs.dn)
+  select(Subject, clr.last, clr.inf.obs, clr.last.dn, clr.obs.dn)
 
 clr_dn
 ```

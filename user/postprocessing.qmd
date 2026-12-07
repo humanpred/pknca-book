@@ -31,7 +31,7 @@ Most of this operates on the `PKNCAresults` object without rerunning the analysi
 Every section below post-processes the same `PKNCAresults` object, built from
 the Theoph dataset. The interval requests the headline parameters plus the
 regression- and extrapolation-quality metrics that the exclusion demos rely on (`span.ratio`,
-`adj.r.squared`, `aucpext.obs`):
+`adj.r.squared`, `aucpext.inf.obs`):
 
 ```{r}
 d_conc <- as.data.frame(Theoph) |> rename(time = Time, subject = Subject)
@@ -47,7 +47,7 @@ o_data <- PKNCAdata(o_conc, o_dose, intervals = data.frame(
   start = 0, end = Inf,
   auclast = TRUE, aucinf.obs = TRUE, cmax = TRUE,
   half.life = TRUE, span.ratio = TRUE, adj.r.squared = TRUE,
-  aucpext.obs = TRUE
+  aucpext.inf.obs = TRUE
 ))
 o_nca <- pk.nca(o_data)
 ```
@@ -101,7 +101,7 @@ The function given as `FUN` (next section) is called once per group of results a
 
 ### Rule-based exclusion functions
 
-PKNCA provides ready-made rule functions to pass to `exclude(FUN=...)`. Unlike a manual `mask`, rule-based exclusion propagates: each rule excludes the parameters it affects (for the half-life rules, the whole λz family) *and* the parameters that depend on them, such as `aucinf.obs` and `aucpext.obs`. The built-in rules also supply their own reason text, which overrides the `reason` argument in the `exclude` column.
+PKNCA provides ready-made rule functions to pass to `exclude(FUN=...)`. Unlike a manual `mask`, rule-based exclusion propagates: each rule excludes the parameters it affects (for the half-life rules, the whole λz family) *and* the parameters that depend on them, such as `aucinf.obs` and `aucpext.inf.obs`. The built-in rules also supply their own reason text, which overrides the `reason` argument in the `exclude` column.
 
 | Function | Excludes when... |
 |---|---|
@@ -198,7 +198,7 @@ dn_interval <- data.frame(
   cmin.dn         = TRUE,   # Cmin / dose
   aumclast.dn     = TRUE,   # AUMClast / dose
   clast.obs.dn    = TRUE,   # Clast.obs / dose
-  cav.dn          = TRUE,   # Cav / dose
+  cav.last.dn          = TRUE,   # Cav / dose
   half.life       = TRUE    # needed for aucinf.pred
 )
 

@@ -134,7 +134,7 @@ d_intervals_urine <- data.frame(
   end      = 24,
   ae       = TRUE,
   clr.last = TRUE,
-  clr.obs  = TRUE
+  clr.inf.obs  = TRUE
 )
 
 o_nca_auto <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_intervals_urine))
@@ -257,13 +257,13 @@ Other behaviors to know:
 
 Bioavailability is calculated with `pk.calc.f()`: $F = (\text{AUC}_\text{test}/\text{Dose}_\text{test}) / (\text{AUC}_\text{ref}/\text{Dose}_\text{ref})$. As a secondary parameter, the reference dose and AUC come from the reference interval and the test dose and AUC from the requesting interval.
 
-**Renamed in 0.13.0:** the `f` parameter is now `f.obs`; an interval specification requesting `f` is an error pointing at `f.obs`. `f.obs` takes the reference values (`dose1`, `auc1`) from the reference interval and calculates the test values in its own interval as `totdose` and `aucinf.obs`; `dose2` and `auc2` interval columns are ignored.
+**Renamed in 0.13.0:** the `f` parameter is now `f.inf.obs`; an interval specification requesting `f` is an error pointing at `f.inf.obs`. `f.inf.obs` takes the reference values (`dose1`, `auc1`) from the reference interval and calculates the test values in its own interval as `totdose` and `aucinf.obs`; `dose2` and `auc2` interval columns are ignored.
 
 The name of each bioavailability parameter says which AUC it is built on:
 
 ```{r}
-f_params <- c("f.obs", "f.pred", "f.last", "f.int.last", "f.int.all",
-              "f.int.obs", "f.int.pred")
+f_params <- c("f.inf.obs", "f.inf.pred", "f.last", "f.int.last", "f.int.all",
+              "f.int.inf.obs", "f.int.inf.pred")
 data.frame(
   parameter   = f_params,
   `AUC basis` = vapply(f_params, function(x) get.interval.cols()[[x]]$formalsmap$auc2, ""),
@@ -273,7 +273,7 @@ data.frame(
   knitr::kable(row.names = FALSE)
 ```
 
-`f.obs`, `f.pred`, and `f.last` use the AUC extrapolated to infinity or the AUC to the last measurable concentration; the `f.int.*` variants use the interval AUCs (`aucint.*`), for example over a steady-state dosing interval.
+`f.inf.obs`, `f.inf.pred`, and `f.last` use the AUC extrapolated to infinity or the AUC to the last measurable concentration; the `f.int.*` variants use the interval AUCs (`aucint.*`), for example over a steady-state dosing interval.
 
 ### Absolute bioavailability: IV reference, oral test
 
@@ -305,7 +305,7 @@ d_intervals_ba <- data.frame(
   start      = 0,
   end        = Inf,
   aucinf.obs = TRUE,
-  f.obs      = c(FALSE, TRUE),
+  f.inf.obs      = c(FALSE, TRUE),
   f.last     = c(FALSE, TRUE)
 )
 
@@ -318,13 +318,13 @@ o_nca_ba <- pk.nca(o_data_ba)
 
 d_ba <- as.data.frame(o_nca_ba)
 d_ba |>
-  filter(PPTESTCD %in% c("totdose", "aucinf.obs", "auclast", "f.obs", "f.last")) |>
+  filter(PPTESTCD %in% c("totdose", "aucinf.obs", "auclast", "f.inf.obs", "f.last")) |>
   select(treatment, subject, PPTESTCD, PPORRES, treatment_ref) |>
   arrange(subject, treatment, PPTESTCD) |>
   as.data.frame()
 ```
 
-The `f.obs` result is the ratio of dose-normalized AUCinf,obs; for subject 1:
+The `f.inf.obs` result is the ratio of dose-normalized AUCinf,obs; for subject 1:
 
 ```{r}
 value_of <- function(param, trt, subj = 1) {
@@ -485,7 +485,7 @@ Food delays and lowers the peak (`ratio.cmax` about 0.8) without changing total 
 
 ## Exclusions cross the link
 
-An exclusion on a value that feeds a secondary parameter reaches the result. Below, the plasma profile has too few points after Tmax for a half-life, so `aucinf.obs` (which extrapolates with it) is excluded, and the `clr.obs` built on that AUC inherits the reason instead of becoming a number:
+An exclusion on a value that feeds a secondary parameter reaches the result. Below, the plasma profile has too few points after Tmax for a half-life, so `aucinf.obs` (which extrapolates with it) is excluded, and the `clr.inf.obs` built on that AUC inherits the reason instead of becoming a number:
 
 ```{r}
 d_conc_x <- data.frame(
@@ -502,7 +502,7 @@ d_intervals_x <- data.frame(
   interval_id = c("plasma_0_6", NA),
   aucinf.obs  = c(TRUE, FALSE),
   ae          = c(FALSE, TRUE),
-  clr.obs     = c(FALSE, TRUE),
+  clr.inf.obs     = c(FALSE, TRUE),
   clr.obs_ref = c(NA, "plasma_0_6")
 )
 
@@ -510,12 +510,12 @@ as.data.frame(pk.nca(PKNCAdata(
   PKNCAconc(d_conc_x, conc ~ time | PCSPEC + subject, volume = "vol"),
   intervals = d_intervals_x
 ))) |>
-  filter(PPTESTCD %in% c("half.life", "aucinf.obs", "ae", "clr.obs")) |>
+  filter(PPTESTCD %in% c("half.life", "aucinf.obs", "ae", "clr.inf.obs")) |>
   select(PCSPEC, PPTESTCD, PPORRES, exclude) |>
   as.data.frame()
 ```
 
-The warning comes from the half-life calculation on the plasma profile (two points after Tmax, fewer than `min.hl.points = 3`) and is the point of the example. The same reason appears in the `exclude` column of `half.life`, `aucinf.obs`, and the urine row's `clr.obs`.
+The warning comes from the half-life calculation on the plasma profile (two points after Tmax, fewer than `min.hl.points = 3`) and is the point of the example. The same reason appears in the `exclude` column of `half.life`, `aucinf.obs`, and the urine row's `clr.inf.obs`.
 
 This is what post hoc division of a results table does not do: an excluded input cannot quietly become a reported clearance. Exclusions applied afterwards with `exclude()` or the `exclude_nca_*()` functions work on a finished result and do not propagate along a link.
 

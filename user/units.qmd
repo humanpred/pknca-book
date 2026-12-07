@@ -176,7 +176,7 @@ u <- pknca_units_table(concu = "mg/L", timeu = "h",
 nrow(u)
 
 # Sample rows
-u[u$PPTESTCD %in% c("cmax", "auclast", "tmax", "cl.obs", "vz.obs"), ]
+u[u$PPTESTCD %in% c("cmax", "auclast", "tmax", "cl.inf.obs", "vz.inf.obs"), ]
 ```
 
 ---

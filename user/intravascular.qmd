@@ -65,10 +65,10 @@ iv_intervals <- data.frame(
   cmax        = TRUE,
   tmax        = TRUE,
   lambda.z    = TRUE,
-  cl.obs      = TRUE,
-  vz.obs      = TRUE,
+  cl.inf.obs      = TRUE,
+  vz.inf.obs      = TRUE,
   mrt.iv.last = TRUE,
-  mrt.iv.obs  = TRUE
+  mrt.iv.inf.obs  = TRUE
 )
 
 o_data <- PKNCAdata(o_conc, o_dose, intervals = iv_intervals, impute = "start_conc0")
@@ -99,8 +99,8 @@ For IV bolus, Cmax is the first measured concentration (no absorption phase). Tm
 | `tlast` | Last time with a measurable concentration |
 | `clast.obs` | Observed concentration at `tlast` |
 | `clast.pred` | Predicted concentration at `tlast` (from λz fit) |
-| `count_conc` | Total observations (including BLQ) |
-| `count_conc_measured` | Observations above LOQ (non-BLQ) |
+| `count.conc` | Total observations (including BLQ) |
+| `count.conc.measured` | Observations above LOQ (non-BLQ) |
 | `lambda.z.time.last` | Last timepoint used in the λz regression |
 
 ```{r}
@@ -115,15 +115,15 @@ landmark_params <- data.frame(
   tlast               = TRUE,
   clast.obs           = TRUE,
   clast.pred          = TRUE,
-  count_conc          = TRUE,
-  count_conc_measured = TRUE
+  count.conc          = TRUE,
+  count.conc.measured = TRUE
 )
 
 o_nca_lm <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = landmark_params, impute = "start_conc0"))
 
 as.data.frame(o_nca_lm) |>
   filter(PPTESTCD %in% c("cmax","tmax","cmin","tmin","tfirst","tlast",
-                          "clast.obs","clast.pred","count_conc","count_conc_measured")) |>
+                          "clast.obs","clast.pred","count.conc","count.conc.measured")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   arrange(Subject, PPTESTCD)
 ```
@@ -160,7 +160,7 @@ as.data.frame(o_nca_c0) |>
 | `auclast` | AUC from 0 to last measurable concentration (trapezoidal) |
 | `aucinf.obs` | AUC extrapolated to ∞, using observed Clast |
 | `aucinf.pred` | AUC extrapolated to ∞, using predicted Clast from λz fit |
-| `aucpext.obs` | % of AUCinf that is extrapolated (quality check) |
+| `aucpext.inf.obs` | % of AUCinf that is extrapolated (quality check) |
 
 All of these are computed with the current integration method (default **lin up/log down**) — see the [AUC chapter](auc-methods.qmd) for the available methods and how to choose one. AUC families are covered in [AUC Calculation with PKNCA](https://humanpred.github.io/pknca/articles/v05-auc-calculation-with-PKNCA.html).
 
@@ -171,19 +171,19 @@ auc_params <- data.frame(
   auclast     = TRUE,
   aucinf.obs  = TRUE,
   aucinf.pred = TRUE,
-  aucpext.obs = TRUE
+  aucpext.inf.obs = TRUE
 )
 
 o_data_auc <- PKNCAdata(o_conc, o_dose, intervals = auc_params, impute = "start_conc0")
 o_nca_auc  <- pk.nca(o_data_auc)
 
 as.data.frame(o_nca_auc) |>
-  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "aucinf.pred", "aucpext.obs")) |>
+  filter(PPTESTCD %in% c("auclast", "aucinf.obs", "aucinf.pred", "aucpext.inf.obs")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   arrange(Subject, PPTESTCD)
 ```
 
-> **Quality check:** `aucpext.obs` > 20% (the default `max.aucinf.pext` threshold) means too much of the AUC is extrapolated — the study may not have sampled long enough.
+> **Quality check:** `aucpext.inf.obs` > 20% (the default `max.aucinf.pext` threshold) means too much of the AUC is extrapolated — the study may not have sampled long enough.
 
 ### Half-life and λz
 
@@ -274,18 +274,18 @@ For IV dosing, clearance and volume are obtained directly (no bioavailability fa
 
 | Parameter | Formula | Meaning |
 |---|---|---|
-| `cl.obs` | Dose / AUCinf.obs | Total body clearance (L/h) |
-| `cl.pred` | Dose / AUCinf.pred | CL using predicted Clast |
+| `cl.inf.obs` | Dose / AUCinf.obs | Total body clearance (L/h) |
+| `cl.inf.pred` | Dose / AUCinf.pred | CL using predicted Clast |
 | `cl.last` | Dose / AUClast | CL using AUClast only (no extrapolation) |
 | `cl.all` | Dose / AUCall | CL using AUCall (BLQs as zero) |
-| `vz.obs` | CL.obs / λz | Volume of distribution — terminal phase |
-| `vz.pred` | CL.pred / λz | Vz using predicted Clast |
-| `vss.obs` | CL.obs × MRT | Volume at steady state (observed) |
-| `vss.pred` | CL.pred × MRT | Volume at steady state (predicted) |
-| `vss.iv.obs` | CL.obs × MRT.iv.obs | Vss with the IV MRT (infusion-duration correction) |
-| `cl.iv.obs` | Dose / AUCiv,inf,obs | CL from the AUC with C0 back-extrapolation (≥ 0.13.0) |
+| `vz.inf.obs` | CL.obs / λz | Volume of distribution — terminal phase |
+| `vz.inf.pred` | CL.pred / λz | Vz using predicted Clast |
+| `vss.inf.obs` | CL.obs × MRT | Volume at steady state (observed) |
+| `vss.inf.pred` | CL.pred × MRT | Volume at steady state (predicted) |
+| `vss.iv.inf.obs` | CL.obs × MRT.iv.obs | Vss with the IV MRT (infusion-duration correction) |
+| `cl.iv.inf.obs` | Dose / AUCiv,inf,obs | CL from the AUC with C0 back-extrapolation (≥ 0.13.0) |
 | `cl.iv.last` | Dose / AUCiv,last | As above, from `aucivlast` (≥ 0.13.0) |
-| `vz.iv.obs` | CL.iv.obs / λz | Vz from the back-extrapolated AUC (≥ 0.13.0) |
+| `vz.iv.inf.obs` | CL.iv.obs / λz | Vz from the back-extrapolated AUC (≥ 0.13.0) |
 
 PKNCA 0.13.0 completed these families across AUC bases: each of `cl.*`, `vz.*`, and `vss.*` has `.obs`, `.pred`, `.last`, `.all`, and interval-AUC (`.int.last`, `.int.all`, `.int.inf.obs`, `.int.inf.pred`) forms, and the IV bolus variants `cl.iv.*`, `vz.iv.*` (built on `auciv*`) and `vss.iv.*` (built on `mrt.iv.*`) come in the matching forms (`cl.iv.all`, `cl.ivint.last`, `vz.iv.last`, `vss.ivint.all`, …). The full list is printed at the end of this chapter.
 
@@ -293,28 +293,28 @@ PKNCA 0.13.0 completed these families across AUC bases: each of `cl.*`, `vz.*`, 
 cl_params <- data.frame(
   start      = 0,
   end        = Inf,
-  cl.obs     = TRUE,
-  cl.pred    = TRUE,
+  cl.inf.obs     = TRUE,
+  cl.inf.pred    = TRUE,
   cl.last    = TRUE,
-  vz.obs     = TRUE,
-  vz.pred    = TRUE,
-  vss.obs    = TRUE,
-  vss.iv.obs = TRUE,
-  cl.iv.obs  = TRUE,
-  vz.iv.obs  = TRUE
+  vz.inf.obs     = TRUE,
+  vz.inf.pred    = TRUE,
+  vss.inf.obs    = TRUE,
+  vss.iv.inf.obs = TRUE,
+  cl.iv.inf.obs  = TRUE,
+  vz.iv.inf.obs  = TRUE
 )
 
 o_data_cl <- PKNCAdata(o_conc, o_dose, intervals = cl_params, impute = "start_conc0")
 o_nca_cl  <- pk.nca(o_data_cl)
 
 as.data.frame(o_nca_cl) |>
-  filter(PPTESTCD %in% c("cl.obs", "cl.pred", "cl.last", "vz.obs", "vss.obs", "vss.iv.obs",
-                         "cl.iv.obs", "vz.iv.obs")) |>
+  filter(PPTESTCD %in% c("cl.inf.obs", "cl.inf.pred", "cl.last", "vz.inf.obs", "vss.inf.obs", "vss.iv.inf.obs",
+                         "cl.iv.inf.obs", "vz.iv.inf.obs")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   arrange(Subject, PPTESTCD)
 ```
 
-`cl.iv.obs` is lower than `cl.obs` for every subject because its AUC includes the back-extrapolated area between the dose and the first sample, which the imputed zero leaves out of `aucinf.obs`.
+`cl.iv.inf.obs` is lower than `cl.inf.obs` for every subject because its AUC includes the back-extrapolated area between the dose and the first sample, which the imputed zero leaves out of `aucinf.obs`.
 
 ### Mean residence time (MRT)
 
@@ -327,11 +327,11 @@ All MRT variants for IV:
 | Parameter | Meaning |
 |---|---|
 | `mrt.iv.last` | MRT using AUMClast and AUClast (IV correction) |
-| `mrt.iv.obs` | MRT extrapolated to ∞, observed Clast (IV correction) |
-| `mrt.iv.pred` | MRT extrapolated to ∞, predicted Clast (IV correction) |
+| `mrt.iv.inf.obs` | MRT extrapolated to ∞, observed Clast (IV correction) |
+| `mrt.iv.inf.pred` | MRT extrapolated to ∞, predicted Clast (IV correction) |
 | `mrt.last` | MRT using AUMClast (no IV correction) |
-| `mrt.obs` | MRT extrapolated to ∞, observed Clast (no IV correction) |
-| `mrt.pred` | MRT extrapolated to ∞, predicted Clast (no IV correction) |
+| `mrt.inf.obs` | MRT extrapolated to ∞, observed Clast (no IV correction) |
+| `mrt.inf.pred` | MRT extrapolated to ∞, predicted Clast (no IV correction) |
 
 The other AUC bases follow the same naming: `mrt.all` / `mrt.iv.all` (AUCall), `mrt.int.*` / `mrt.ivint.*` (interval AUCs; ≥ 0.13.0), and the steady-state `mrt.md.*` and `mrt.ivmd.*` (see the [infusion section](#mrt-correction-for-infusions)).
 
@@ -342,11 +342,11 @@ mrt_params <- data.frame(
   start       = 0,
   end         = Inf,
   mrt.iv.last = TRUE,
-  mrt.iv.obs  = TRUE,
-  mrt.iv.pred = TRUE,
+  mrt.iv.inf.obs  = TRUE,
+  mrt.iv.inf.pred = TRUE,
   mrt.last    = TRUE,
-  mrt.obs     = TRUE,
-  mrt.pred    = TRUE
+  mrt.inf.obs     = TRUE,
+  mrt.inf.pred    = TRUE
 )
 
 o_data_mrt <- PKNCAdata(o_conc, o_dose, intervals = mrt_params, impute = "start_conc0")
@@ -369,16 +369,16 @@ All variants:
 | Parameter | Formula | Based on |
 |---|---|---|
 | `thalf.eff.iv.last` | ln(2) × MRT | `mrt.iv.last` |
-| `thalf.eff.iv.obs` | ln(2) × MRT | `mrt.iv.obs` |
-| `thalf.eff.iv.pred` | ln(2) × MRT | `mrt.iv.pred` |
-| `thalf.eff.pred` | ln(2) × MRT | `mrt.pred` |
+| `thalf.eff.iv.inf.obs` | ln(2) × MRT | `mrt.iv.inf.obs` |
+| `thalf.eff.iv.inf.pred` | ln(2) × MRT | `mrt.iv.inf.pred` |
+| `thalf.eff.inf.pred` | ln(2) × MRT | `mrt.inf.pred` |
 | `thalf.eff.last` | ln(2) × MRT | `mrt.last` |
-| `thalf.eff.obs` | ln(2) × MRT | `mrt.obs` |
-| `kel.obs` | 1 / MRT | `mrt.obs` |
-| `kel.pred` | 1 / MRT | `mrt.pred` |
+| `thalf.eff.inf.obs` | ln(2) × MRT | `mrt.inf.obs` |
+| `kel.inf.obs` | 1 / MRT | `mrt.inf.obs` |
+| `kel.inf.pred` | 1 / MRT | `mrt.inf.pred` |
 | `kel.last` | 1 / MRT | `mrt.last` |
-| `kel.iv.obs` | 1 / MRT | `mrt.iv.obs` |
-| `kel.iv.pred` | 1 / MRT | `mrt.iv.pred` |
+| `kel.iv.inf.obs` | 1 / MRT | `mrt.iv.inf.obs` |
+| `kel.iv.inf.pred` | 1 / MRT | `mrt.iv.inf.pred` |
 | `kel.iv.last` | 1 / MRT | `mrt.iv.last` |
 
 ```{r}
@@ -386,16 +386,16 @@ eff_params <- data.frame(
   start              = 0,
   end                = Inf,
   thalf.eff.iv.last  = TRUE,
-  thalf.eff.iv.obs   = TRUE,
-  thalf.eff.iv.pred  = TRUE,
-  thalf.eff.pred     = TRUE,
+  thalf.eff.iv.inf.obs   = TRUE,
+  thalf.eff.iv.inf.pred  = TRUE,
+  thalf.eff.inf.pred     = TRUE,
   thalf.eff.last     = TRUE,
-  thalf.eff.obs      = TRUE,
-  kel.obs            = TRUE,
-  kel.pred           = TRUE,
+  thalf.eff.inf.obs      = TRUE,
+  kel.inf.obs            = TRUE,
+  kel.inf.pred           = TRUE,
   kel.last           = TRUE,
-  kel.iv.obs         = TRUE,
-  kel.iv.pred        = TRUE,
+  kel.iv.inf.obs         = TRUE,
+  kel.iv.inf.pred        = TRUE,
   kel.iv.last        = TRUE
 )
 
@@ -422,12 +422,12 @@ Complete `auciv*` family:
 | `aucivint.last` | AUC over interval [start,end], IV method, AUClast extrapolation |
 | `aucivint.all` | AUC over interval [start,end], IV method, AUCall extrapolation |
 | `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all` | The matching AUMCs, IV method |
-| `aucivpbextlast` | % of `aucivlast` contributed by back-extrapolation — the C0 segment before the first measured sample |
-| `aucivpbextall` | % of `aucivall` contributed by the back-extrapolated C0 segment |
-| `aucivpbextinf.obs` | % of `aucivinf.obs` contributed by the back-extrapolated C0 segment |
-| `aucivpbextinf.pred` | % of `aucivinf.pred` contributed by the back-extrapolated C0 segment |
-| `aucivpbextint.last` | % of `aucivint.last` contributed by the back-extrapolated C0 segment |
-| `aucivpbextint.all` | % of `aucivint.all` contributed by the back-extrapolated C0 segment |
+| `aucivpbext.last` | % of `aucivlast` contributed by back-extrapolation — the C0 segment before the first measured sample |
+| `aucivpbext.all` | % of `aucivall` contributed by the back-extrapolated C0 segment |
+| `aucivpbext.inf.obs` | % of `aucivinf.obs` contributed by the back-extrapolated C0 segment |
+| `aucivpbext.inf.pred` | % of `aucivinf.pred` contributed by the back-extrapolated C0 segment |
+| `aucivpbext.int.last` | % of `aucivint.last` contributed by the back-extrapolated C0 segment |
+| `aucivpbext.int.all` | % of `aucivint.all` contributed by the back-extrapolated C0 segment |
 
 The percent back-extrapolated, `100 × (1 − AUC / AUCiv)`, compares the IV AUC with the ordinary AUC calculated from the data, so it needs a concentration at time 0 in the data: one that was measured, or one imputed as here. Without any concentration at time 0, `aucivpbext*` is `NA` (≥ 0.13.0) with the reason "Percent back-extrapolated requires a measured concentration at time 0", because the ordinary AUC then either cannot be calculated or already extrapolates back to time 0 and does not describe the observed part.
 
@@ -442,10 +442,10 @@ auciv_params <- data.frame(
   aucivinf.obs       = TRUE,
   aucivinf.pred      = TRUE,
   aumcivinf.obs      = TRUE,
-  aucivpbextlast     = TRUE,
-  aucivpbextall      = TRUE,
-  aucivpbextinf.obs  = TRUE,
-  aucivpbextinf.pred = TRUE
+  aucivpbext.last     = TRUE,
+  aucivpbext.all      = TRUE,
+  aucivpbext.inf.obs  = TRUE,
+  aucivpbext.inf.pred = TRUE
 )
 
 o_nca_auciv <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = auciv_params,
@@ -502,8 +502,8 @@ inf_intervals <- data.frame(
   auclast    = TRUE,
   aucinf.obs = TRUE,
   half.life  = TRUE,
-  cl.obs     = TRUE,
-  mrt.iv.obs = TRUE     # MRT with infusion duration correction
+  cl.inf.obs     = TRUE,
+  mrt.iv.inf.obs = TRUE     # MRT with infusion duration correction
 )
 
 o_data_inf <- PKNCAdata(o_conc, o_dose_inf, intervals = inf_intervals,
@@ -512,7 +512,7 @@ o_nca_inf  <- pk.nca(o_data_inf)
 
 as.data.frame(o_nca_inf) |>
   filter(PPTESTCD %in% c("ceoi", "auclast", "aucinf.obs",
-                          "half.life", "cl.obs", "mrt.iv.obs")) |>
+                          "half.life", "cl.inf.obs", "mrt.iv.inf.obs")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
   arrange(Subject)
@@ -526,9 +526,9 @@ $$\text{MRT}_{IV} = \frac{\text{AUMC}}{\text{AUC}} - \frac{\text{duration}}{2}$$
 
 For an IV bolus (`duration = 0`) the correction is zero. For a 0.5 h infusion, the correction is 0.25 h. Any deviation from theory comes from the trapezoidal AUMC/AUC estimate itself, not from the correction term.
 
-Use `mrt.iv.obs` (extrapolated to ∞) when the terminal phase is well characterized and `mrt.iv.last` (to last measurable) otherwise.
+Use `mrt.iv.inf.obs` (extrapolated to ∞) when the terminal phase is well characterized and `mrt.iv.last` (to last measurable) otherwise.
 
-At steady state after repeated infusions, use `mrt.ivmd.obs` / `mrt.ivmd.pred` and `vss.ivmd.obs` / `vss.ivmd.pred` (≥ 0.13.0). They subtract half the infusion duration, which `mrt.md.*` and `vss.md.*` do not, so for an infusion those are high by `duration/2` (MRT) and by `cl.last × duration/2` (Vss). All of them need the dosing interval `tau`, which is detected from the dose times or given as a `tau` column of the intervals; see the [Multiple-Dose chapter](multiple-dose.qmd).
+At steady state after repeated infusions, use `mrt.ivmd.inf.obs` / `mrt.ivmd.inf.pred` and `vss.ivmd.inf.obs` / `vss.ivmd.inf.pred` (≥ 0.13.0). They subtract half the infusion duration, which `mrt.md.*` and `vss.md.*` do not, so for an infusion those are high by `duration/2` (MRT) and by `cl.last × duration/2` (Vss). All of them need the dosing interval `tau`, which is detected from the dose times or given as a `tau` column of the intervals; see the [Multiple-Dose chapter](multiple-dose.qmd).
 
 ---
 
@@ -579,7 +579,7 @@ o_data_u <- PKNCAdata(o_conc_u, o_dose_u, intervals = iv_intervals, units = unit
 o_nca_u  <- pk.nca(o_data_u)
 
 as.data.frame(o_nca_u) |>
-  filter(PPTESTCD %in% c("auclast", "cl.obs", "vz.obs")) |>
+  filter(PPTESTCD %in% c("auclast", "cl.inf.obs", "vz.inf.obs")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   arrange(Subject, PPTESTCD)
 ```
@@ -639,16 +639,16 @@ interval_cols <- get.interval.cols()
 iv_relevant <- c(
   # Concentration / time landmarks
   "c0", "cmax", "cmin", "tmax", "tmin", "tfirst", "tlast",
-  "clast.obs", "clast.pred", "count_conc", "count_conc_measured",
+  "clast.obs", "clast.pred", "count.conc", "count.conc.measured",
   # AUC family
   "auclast", "aucall", "aucinf.obs", "aucinf.pred",
-  "aucpext.obs", "aucpext.pred",
+  "aucpext.inf.obs", "aucpext.inf.pred",
   "aucint.last", "aucint.all", "aucint.inf.obs", "aucint.inf.pred",
   # IV-specific AUC and AUMC
   "aucivlast", "aucivall", "aucivinf.obs", "aucivinf.pred",
   "aucivint.last", "aucivint.all",
-  "aucivpbextlast", "aucivpbextall", "aucivpbextinf.obs", "aucivpbextinf.pred",
-  "aucivpbextint.last", "aucivpbextint.all",
+  "aucivpbext.last", "aucivpbext.all", "aucivpbext.inf.obs", "aucivpbext.inf.pred",
+  "aucivpbext.int.last", "aucivpbext.int.all",
   "aumcivlast", "aumcivall", "aumcivinf.obs", "aumcivinf.pred",
   "aumcivint.last", "aumcivint.all",
   # AUMC
@@ -658,28 +658,28 @@ iv_relevant <- c(
   "half.life", "lambda.z", "lambda.z.n.points", "lambda.z.time.first", "lambda.z.time.last",
   "r.squared", "adj.r.squared", "span.ratio",
   # Clearance
-  "cl.obs", "cl.pred", "cl.last", "cl.all",
+  "cl.inf.obs", "cl.inf.pred", "cl.last", "cl.all",
   "cl.int.last", "cl.int.all", "cl.int.inf.obs", "cl.int.inf.pred",
-  "cl.iv.obs", "cl.iv.pred", "cl.iv.last", "cl.iv.all", "cl.ivint.last", "cl.ivint.all",
+  "cl.iv.inf.obs", "cl.iv.inf.pred", "cl.iv.last", "cl.iv.all", "cl.ivint.last", "cl.ivint.all",
   # Volume
-  "vz.obs", "vz.pred", "vz.last", "vz.all",
+  "vz.inf.obs", "vz.inf.pred", "vz.last", "vz.all",
   "vz.int.last", "vz.int.all", "vz.int.inf.obs", "vz.int.inf.pred",
-  "vz.iv.obs", "vz.iv.pred", "vz.iv.last", "vz.iv.all", "vz.ivint.last", "vz.ivint.all",
-  "vss.obs", "vss.pred", "vss.last", "vss.all",
+  "vz.iv.inf.obs", "vz.iv.inf.pred", "vz.iv.last", "vz.iv.all", "vz.ivint.last", "vz.ivint.all",
+  "vss.inf.obs", "vss.inf.pred", "vss.last", "vss.all",
   "vss.int.last", "vss.int.all", "vss.int.inf.obs", "vss.int.inf.pred",
-  "vss.iv.obs", "vss.iv.pred", "vss.iv.last", "vss.iv.all", "vss.ivint.last", "vss.ivint.all",
-  "vss.md.obs", "vss.md.pred", "vss.ivmd.obs", "vss.ivmd.pred",
+  "vss.iv.inf.obs", "vss.iv.inf.pred", "vss.iv.last", "vss.iv.all", "vss.ivint.last", "vss.ivint.all",
+  "vss.md.inf.obs", "vss.md.inf.pred", "vss.ivmd.inf.obs", "vss.ivmd.inf.pred",
   # MRT
-  "mrt.last", "mrt.obs", "mrt.pred", "mrt.all",
+  "mrt.last", "mrt.inf.obs", "mrt.inf.pred", "mrt.all",
   "mrt.int.last", "mrt.int.all", "mrt.int.inf.obs", "mrt.int.inf.pred",
-  "mrt.iv.last", "mrt.iv.obs", "mrt.iv.pred", "mrt.iv.all", "mrt.ivint.last", "mrt.ivint.all",
-  "mrt.md.obs", "mrt.md.pred", "mrt.ivmd.obs", "mrt.ivmd.pred",
+  "mrt.iv.last", "mrt.iv.inf.obs", "mrt.iv.inf.pred", "mrt.iv.all", "mrt.ivint.last", "mrt.ivint.all",
+  "mrt.md.inf.obs", "mrt.md.inf.pred", "mrt.ivmd.inf.obs", "mrt.ivmd.inf.pred",
   # Effective half-life / kel
-  "thalf.eff.iv.last", "thalf.eff.iv.obs", "thalf.eff.iv.pred", "thalf.eff.pred",
-  "thalf.eff.last", "thalf.eff.obs",
-  "kel.obs", "kel.pred", "kel.last", "kel.all",
+  "thalf.eff.iv.last", "thalf.eff.iv.inf.obs", "thalf.eff.iv.inf.pred", "thalf.eff.inf.pred",
+  "thalf.eff.last", "thalf.eff.inf.obs",
+  "kel.inf.obs", "kel.inf.pred", "kel.last", "kel.all",
   "kel.int.last", "kel.int.all", "kel.int.inf.obs", "kel.int.inf.pred",
-  "kel.iv.obs", "kel.iv.pred", "kel.iv.last", "kel.iv.all", "kel.ivint.last", "kel.ivint.all",
+  "kel.iv.inf.obs", "kel.iv.inf.pred", "kel.iv.last", "kel.iv.all", "kel.ivint.last", "kel.ivint.all",
   # Dose-normalized
   "auclast.dn", "aucinf.obs.dn", "cmax.dn", "clast.obs.dn"
 )

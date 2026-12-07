@@ -36,7 +36,7 @@ cat("=== Intravascular (Indometh) ===\n")
     intervals = data.frame(
       start = 0, end = Inf,
       auclast = TRUE, aucinf.obs = TRUE, half.life = TRUE,
-      cmax = TRUE, cl.obs = TRUE
+      cmax = TRUE, cl.inf.obs = TRUE
     ),
     impute = "start_conc0"
   )
@@ -54,9 +54,9 @@ cat("=== Intravascular (Indometh) ===\n")
   check("IV: mean cmax",      get_mean("cmax"),      2.08, tol = 0.10)
   check("IV: n subjects",     nrow(df[df$PPTESTCD == "auclast", ]), 6, tol = 0)
 
-  # cl.obs requires aucinf.obs which requires lambda.z — check it is computed
-  cl_n <- sum(!is.na(df$PPORRES[df$PPTESTCD == "cl.obs"]))
-  check("IV: cl.obs computed for all 6 subjects", cl_n, 6, tol = 0)
+  # cl.inf.obs requires aucinf.obs which requires lambda.z — check it is computed
+  cl_n <- sum(!is.na(df$PPORRES[df$PPTESTCD == "cl.inf.obs"]))
+  check("IV: cl.inf.obs computed for all 6 subjects", cl_n, 6, tol = 0)
 }
 
 cat("\n=== Extravascular (Theoph) ===\n")
@@ -73,7 +73,7 @@ cat("\n=== Extravascular (Theoph) ===\n")
   o_data <- PKNCAdata(o_conc, o_dose, intervals = data.frame(
     start = 0, end = Inf,
     cmax = TRUE, tmax = TRUE, auclast = TRUE,
-    aucinf.obs = TRUE, half.life = TRUE, cl.obs = TRUE
+    aucinf.obs = TRUE, half.life = TRUE, cl.inf.obs = TRUE
   ))
   res <- pk.nca(o_data)
   df  <- as.data.frame(res)
@@ -105,7 +105,7 @@ cat("\n=== Parameter registry ===\n")
   cols <- get.interval.cols()
   # Check key parameters are registered
   required_params <- c("auclast", "aucinf.obs", "half.life", "lambda.z",
-                        "cmax", "tmax", "cl.obs", "vz.obs", "mrt.iv.last")
+                        "cmax", "tmax", "cl.inf.obs", "vz.inf.obs", "mrt.iv.last")
   for (p in required_params) {
     present <- p %in% names(cols)
     if (present) {

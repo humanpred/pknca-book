@@ -26,7 +26,7 @@ Every remaining column is normally a **parameter flag**: its name must match a k
 - grouping columns used for matching (see the group-matching section below);
 - the imputation column, which may have any name and is the column that the `impute` argument of `PKNCAdata()` names (see [Imputation columns](#imputation-columns) below and the [Concentration Imputation chapter](imputation.qmd));
 - an `interval_id` column and `<parameter>_ref` columns, which link an interval to a reference interval for secondary parameters such as renal clearance, bioavailability, and ratios (≥ 0.13.0; see the [Secondary Parameters chapter](secondary-parameters.qmd)); and
-- value columns that some parameters read from the interval: `conc_above` (the concentration threshold for `time_above`) and `tau` (the dosing interval for `mrt.md.*` and `vss.md.*`, ≥ 0.13.0; see the [Multiple-Dose and Steady-State chapter](multiple-dose.qmd));
+- value columns that some parameters read from the interval: `conc_above` (the concentration threshold for `time.above`) and `tau` (the dosing interval for `mrt.md.*` and `vss.md.*`, ≥ 0.13.0; see the [Multiple-Dose and Steady-State chapter](multiple-dose.qmd));
 - `interval_time_kind`, which `pk.nca()` adds when it converts [date-time intervals](#date-time-intervals); and
 - columns carried through to the results via the `keep_interval_cols` option.
 
@@ -125,7 +125,7 @@ o_data_default$intervals |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-The row requests `auclast`, `cmax`, `tmax`, `tlag`, `count_conc`, `half.life`, `aucinf.obs`, `aucpext.obs`, and `cl.obs`, and its `impute` column holds `start_predose_conc0`, which keeps a concentration measured at the dose time, carries a predose concentration forward when there is none, and imputes 0 otherwise. An intravenous bolus gets an extra row that back-extrapolates `c0` without imputation, multiple-dose data get rows built on the `aucint.*` family, and a sparse design imputes only a zero at a single dose. The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) covers how the regimen is detected, the `auto.interval.tolerance` and `tau.choices` options, and the intervals each design gets.
+The row requests `auclast`, `cmax`, `tmax`, `tlag`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`, and its `impute` column holds `start_predose_conc0`, which keeps a concentration measured at the dose time, carries a predose concentration forward when there is none, and imputes 0 otherwise. An intravenous bolus gets an extra row that back-extrapolates `c0` without imputation, multiple-dose data get rows built on the `aucint.*` family, and a sparse design imputes only a zero at a single dose. The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) covers how the regimen is detected, the `auto.interval.tolerance` and `tau.choices` options, and the intervals each design gets.
 
 ::: {.callout-note}
 ## Changed in 0.13.0
@@ -244,7 +244,7 @@ pknca_interval_table(
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-`include` and `exclude` accept parameter names or the concepts listed by `pknca_concepts()`, so `include = "mrt"` adds the MRT parameters the single-dose context calculates (`mrt.last` and `mrt.obs` in the output below) and `exclude = "clearance"` drops `cl.obs`:
+`include` and `exclude` accept parameter names or the concepts listed by `pknca_concepts()`, so `include = "mrt"` adds the MRT parameters the single-dose context calculates (`mrt.last` and `mrt.inf.obs` in the output below) and `exclude = "clearance"` drops `cl.inf.obs`:
 
 ```{r interval-table-include}
 pknca_interval_table(0, Inf, include = c("mrt", "aumclast"), exclude = "clearance") |>
@@ -305,7 +305,7 @@ The [Bioequivalence chapter](bioequivalence.qmd) uses the `bioequivalence` prese
 `pknca_interval_table()` chooses parameters from a classification of every registered parameter (≥ 0.13.0). `pknca_parameter_table()` shows it: the `concept` a parameter computes, its reporting `tier`, its `sample_type`, whether it is a `sparse` estimator output, `secondary` (needs inputs from more than one profile), or `dose_normalized`, and the comma-separated `route` and `dosing` contexts it applies to.
 
 ```{r param-table}
-pknca_parameter_table(c("auclast", "aucint.last", "cmax", "cl.obs", "ae", "f.obs")) |>
+pknca_parameter_table(c("auclast", "aucint.last", "cmax", "cl.inf.obs", "ae", "f.inf.obs")) |>
   select(parameter, concept, tier, sample_type, secondary, dosing)
 ```
 
@@ -323,7 +323,7 @@ pknca_concept(pk.calc.cmax)
 nrow(pknca_check_parameter_classification())
 ```
 
-Secondary parameters (`f.obs`, `clr.obs`, `ratio.*`, and others) are never selected automatically, because one interval cannot say which other profile is the reference; request them by name as described in the [Secondary Parameters chapter](secondary-parameters.qmd).
+Secondary parameters (`f.inf.obs`, `clr.inf.obs`, `ratio.*`, and others) are never selected automatically, because one interval cannot say which other profile is the reference; request them by name as described in the [Secondary Parameters chapter](secondary-parameters.qmd).
 
 ---
 
@@ -360,11 +360,11 @@ interval_add_impute(d_edit2, target_impute = "start_conc0", target_params = "auc
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-Editing a `PKNCAdata` object changes all of its intervals at once. Starting from the automatic `Theoph` intervals, drop `tlag` and `count_conc`, add `aumclast`, and calculate the half-life without the imputed start concentration:
+Editing a `PKNCAdata` object changes all of its intervals at once. Starting from the automatic `Theoph` intervals, drop `tlag` and `count.conc`, add `aumclast`, and calculate the half-life without the imputed start concentration:
 
 ```{r edit-pkncadata}
 o_data_edited <- o_data_default |>
-  interval_remove_param(param = c("tlag", "count_conc")) |>
+  interval_remove_param(param = c("tlag", "count.conc")) |>
   interval_add_param(param = "aumclast") |>
   interval_remove_impute(target_impute = "start_predose_conc0", target_params = "half.life")
 
@@ -480,17 +480,17 @@ knitr::kable(
 Parameters fall into broad families:
 
 - **AUC / AUMC** — `auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`, `aumclast`, `aumcall`, `aumcinf.*`, the interval-restricted `aucint.*` and `aumcint.*` variants, and `aucabove.*`
-- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, `cav`
-- **Time** — `tmax`, `tmin`, `tlast`, `tfirst`, `tlag`, `time_above`
-- **Clearance / volume / MRT** — the `cl.*`, `vz.*`, `vss.*`, `mrt.*`, and `kel.*` families, each in observed, predicted, last, all, interval, and IV forms (for example `cl.obs`, `cl.last`, `cl.int.inf.obs`, `cl.iv.obs`)
+- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, `cav.last`
+- **Time** — `tmax`, `tmin`, `tlast`, `tfirst`, `tlag`, `time.above`
+- **Clearance / volume / MRT** — the `cl.*`, `vz.*`, `vss.*`, `mrt.*`, and `kel.*` families, each in observed, predicted, last, all, interval, and IV forms (for example `cl.inf.obs`, `cl.last`, `cl.int.inf.obs`, `cl.iv.inf.obs`)
 - **Elimination** — `half.life`, `lambda.z`, `lambda.z.n.points`, `span.ratio`, `r.squared`, `adj.r.squared`, `lambda.z.corrxy`, and the Tobit outputs
 - **Excretion** — `ae`, `fe`, `volpk`, `clr.*`, `ermax`, `ertmax`, `ertlst`, `erint`, `erlst`
 - **Steady-state / multiple-dose** — `deg.fluc`, `swing`, `ptr`, `mrt.md.*`, `vss.md.*`, `mrt.ivmd.*`, `vss.ivmd.*`, `thalf.eff.*`
-- **Secondary (reference interval needed)** — bioavailability `f.obs`, `f.pred`, `f.last`, `f.int.*` and the `ratio.*` family (see the [Secondary Parameters chapter](secondary-parameters.qmd))
+- **Secondary (reference interval needed)** — bioavailability `f.inf.obs`, `f.inf.pred`, `f.last`, `f.int.*` and the `ratio.*` family (see the [Secondary Parameters chapter](secondary-parameters.qmd))
 - **Sparse estimator outputs** — `auclast_se`, `auclast_df`, and the other `_se` and `_df` companions, which arrive with the sparse estimates; the catalog also still lists the deprecated `sparse_*` and `*.sparse.last` names (see the [Sparse Sampling chapter](sparse.qmd))
 - **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aumciv*`, `aucivpbext*`
 - **Dose-normalized** — `auclast.dn`, `cmax.dn`, and other `*.dn` variants
-- **Counts and dose** — `count_conc`, `count_conc_measured`, `totdose`
+- **Counts and dose** — `count.conc`, `count.conc.measured`, `totdose`
 
 If a parameter you need is not in the catalog, you can add it — see the [Writing Custom Parameter Functions chapter](custom-parameters.qmd) and the vignette [Writing PKNCA Parameter Functions](https://humanpred.github.io/pknca/articles/v80-writing-parameter-functions.html).
 
@@ -511,7 +511,7 @@ This is useful when you plan to modify or exclude a parameter and want to know w
 
 ```{r param-deps-recursive}
 get.parameter.deps("auclast", recursive = TRUE)
-get.parameter.deps("cl.obs", recursive = TRUE)
+get.parameter.deps("cl.inf.obs", recursive = TRUE)
 ```
 
 ---

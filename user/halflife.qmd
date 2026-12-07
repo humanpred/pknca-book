@@ -376,20 +376,20 @@ o_data_tobit <- PKNCAdata(
 o_nca_tobit <- pk.nca(o_data_tobit)
 
 as.data.frame(o_nca_tobit) |>
-  filter(PPTESTCD %in% c("half.life", "lambda.z.n.points_blq",
-                          "tobit_residual", "adj_tobit_residual")) |>
+  filter(PPTESTCD %in% c("half.life", "lambda.z.n.points.blq",
+                          "tobit.residual", "adj.tobit.residual")) |>
   select(PPTESTCD, PPORRES)
 ```
 
-None of subject 1's terminal-phase samples fall below this LLOQ (`lambda.z.n.points_blq` is 0), so the Tobit estimate matches the OLS fit here — the example shows the wiring, and the Tobit-specific outputs appear alongside the usual half-life results.
+None of subject 1's terminal-phase samples fall below this LLOQ (`lambda.z.n.points.blq` is 0), so the Tobit estimate matches the OLS fit here — the example shows the wiring, and the Tobit-specific outputs appear alongside the usual half-life results.
 
 Tobit adds new output parameters to the results:
 
 | Parameter | Description |
 |---|---|
-| `lambda.z.n.points_blq` | Number of BLQ points included in the Tobit regression |
-| `tobit_residual` | Estimated residual standard deviation of the Tobit fit (log-concentration scale) |
-| `adj_tobit_residual` | Adjusted Tobit residual (analogous to adjusted R²) |
+| `lambda.z.n.points.blq` | Number of BLQ points included in the Tobit regression |
+| `tobit.residual` | Estimated residual standard deviation of the Tobit fit (log-concentration scale) |
+| `adj.tobit.residual` | Adjusted Tobit residual (analogous to adjusted R²) |
 
 ### Tobit-related options
 
@@ -399,7 +399,7 @@ Tobit adds new output parameters to the results:
 | `tobit_n_points_penalty` | `0` | Exponent in the window-selection criterion (residual × n^penalty); positive values favor shorter windows |
 | `tobit_optim_control` | `list()` | Control list forwarded to `stats::optim()` for the Tobit optimization |
 
-Window selection also differs from the log-linear fits: instead of the adjusted-R² rule, PKNCA fits each candidate terminal window and keeps the one that minimizes `tobit_residual × n_points^tobit_n_points_penalty`, with ties going to the larger window. `min.hl.points` and `max.hl.points` count only the above-LLOQ points of a Tobit window, and `min.hl.start.time` applies as it does for the log-linear method.
+Window selection also differs from the log-linear fits: instead of the adjusted-R² rule, PKNCA fits each candidate terminal window and keeps the one that minimizes `tobit.residual × n_points^tobit_n_points_penalty`, with ties going to the larger window. `min.hl.points` and `max.hl.points` count only the above-LLOQ points of a Tobit window, and `min.hl.start.time` applies as it does for the log-linear method.
 
 ### Tobit with sparse PK (≥ 0.13.0)
 

@@ -31,7 +31,7 @@ open _book/index.html
 | [Automatic intervals & dosing regimens](user/auto-intervals.qmd) | Interval builder vs legacy; find.dose.regimen(); find.tau(); nominal times; regimen changes; classed warnings |
 | [AUC types & integration methods](user/auc-methods.qmd) | auclast/aucall/aucinf; dose-aware partial AUCs; lin up/log down vs linear vs lin-log; AUMC; aumcint; aumciv |
 | [Half-life & terminal phase](user/halflife.qmd) | Point selection controls; Tobit regression; exclusion rules; get_halflife_fit()/get_halflife_curve(); lambda.z.corrxy |
-| [Extravascular (oral/SC)](user/extravascular.qmd) | BLQ handling; imputation; tmin; lag time; f.obs pointer; cl/vz/vss/mrt families |
+| [Extravascular (oral/SC)](user/extravascular.qmd) | BLQ handling; imputation; tmin; lag time; f.inf.obs pointer; cl/vz/vss/mrt families |
 | [Intravascular (IV)](user/intravascular.qmd) | IV bolus; C0 back-extrapolation; auciv*; IV infusion; cl.iv/vz.iv; MRT correction |
 | [Multiple-dose / steady-state](user/multiple-dose.qmd) | deg.fluc; swing; PTR; Cav; tau detection; mrt.md/vss.md; accumulation |
 | [Superposition](user/superposition.qmd) | Predicting multiple-dose profiles from single-dose data |
@@ -61,7 +61,7 @@ open _book/index.html
 
 ## What's new in PKNCA 0.13.0
 
-See the book's [introduction](index.qmd) for the full list.  Highlights: automatic intervals rebuilt from the dosing regimen (breaking); secondary parameters (bioavailability `f.obs` etc., ratios, renal clearance) in one run; bioequivalence (`be_assess()`); sparse NCA with standard parameter names, the delta-method AUC to infinity, and `sparse_bootstrap()`; dose-aware partial AUCs; data quality checks; date-time data and CDISC time references.
+See the book's [introduction](index.qmd) for the full list.  Highlights: automatic intervals rebuilt from the dosing regimen (breaking); secondary parameters (bioavailability `f.inf.obs` etc., ratios, renal clearance) in one run; bioequivalence (`be_assess()`); sparse NCA with standard parameter names, the delta-method AUC to infinity, and `sparse_bootstrap()`; dose-aware partial AUCs; data quality checks; date-time data and CDISC time references.
 
 ## Related
 

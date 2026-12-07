@@ -65,13 +65,13 @@ d_slow$conc <- signif(pk_conc(d_slow$time) * exp(rnorm(nrow(d_slow), sd = 0.3)),
 
 o_conc <- PKNCAconc(d_slow, conc ~ time | animal, sparse = TRUE)
 o_dose <- PKNCAdose(data.frame(dose = 100, time = 0), dose ~ time)
-d_intervals <- data.frame(start = 0, end = Inf, aucinf.obs = TRUE, aumcinf.obs = TRUE, aucpext.obs = TRUE)
+d_intervals <- data.frame(start = 0, end = Inf, aucinf.obs = TRUE, aumcinf.obs = TRUE, aucpext.inf.obs = TRUE)
 
 o_nca_delta <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_intervals, impute = "start_conc0"))
 summary(o_nca_delta)
 ```
 
-As described in [Sparse PK Sampling](sparse.qmd#the-sparse-workflow), the message says that the sparse estimators use the linear trapezoidal rule whatever the `auc.method` option. The standard errors and degrees of freedom are reported as `aucinf.obs_se`, `aucinf.obs_df`, `aumcinf.obs_se`, and `aumcinf.obs_df`, and the summary shows each estimate with its standard error in brackets. `aucpext.obs` and the other parameters without a sparse estimator are calculated from the mean profile.
+As described in [Sparse PK Sampling](sparse.qmd#the-sparse-workflow), the message says that the sparse estimators use the linear trapezoidal rule whatever the `auc.method` option. The standard errors and degrees of freedom are reported as `aucinf.obs_se`, `aucinf.obs_df`, `aumcinf.obs_se`, and `aumcinf.obs_df`, and the summary shows each estimate with its standard error in brackets. `aucpext.inf.obs` and the other parameters without a sparse estimator are calculated from the mean profile.
 
 ### Delta method or Yuan
 
@@ -88,7 +88,7 @@ d_compare <- bind_rows(
   yuan = as.data.frame(o_nca_yuan),
   .id = "method"
 ) |>
-  filter(PPTESTCD %in% c("aucpext.obs", "aucinf.obs", "aucinf.obs_se", "aucinf.obs_df",
+  filter(PPTESTCD %in% c("aucpext.inf.obs", "aucinf.obs", "aucinf.obs_se", "aucinf.obs_df",
                          "aumcinf.obs", "aumcinf.obs_se", "aumcinf.obs_df")) |>
   select(method, PPTESTCD, PPORRES) |>
   pivot_wider(names_from = method, values_from = PPORRES)
@@ -101,7 +101,7 @@ compare_value <- function(parameter, method) {
 }
 ```
 
-The point estimates are the same; only the standard errors and degrees of freedom differ. With `r round(compare_value("aucpext.obs", "delta"), 1)`% of the AUC extrapolated, the delta-method standard error of the AUC to infinity (`r compare_value("aucinf.obs_se", "delta")`) is larger than Yuan's (`r compare_value("aucinf.obs_se", "yuan")`), and for the AUMC, whose extrapolation depends on 1/λz², the difference is larger still (`r compare_value("aumcinf.obs_se", "delta")` against `r compare_value("aumcinf.obs_se", "yuan")`). When little of the AUC is extrapolated, the two are close.
+The point estimates are the same; only the standard errors and degrees of freedom differ. With `r round(compare_value("aucpext.inf.obs", "delta"), 1)`% of the AUC extrapolated, the delta-method standard error of the AUC to infinity (`r compare_value("aucinf.obs_se", "delta")`) is larger than Yuan's (`r compare_value("aucinf.obs_se", "yuan")`), and for the AUMC, whose extrapolation depends on 1/λz², the difference is larger still (`r compare_value("aumcinf.obs_se", "delta")` against `r compare_value("aumcinf.obs_se", "yuan")`). When little of the AUC is extrapolated, the two are close.
 
 The method is recorded in the `PPANMETH` column:
 
@@ -146,13 +146,13 @@ o_dose_iv <- PKNCAdose(data.frame(dose = 100, time = 0), dose ~ time, route = "i
 o_nca_iv <- pk.nca(PKNCAdata(
   o_conc_iv, o_dose_iv,
   intervals = data.frame(start = 0, end = Inf, c0 = TRUE, aucivlast = TRUE,
-                         aucivinf.obs = TRUE, aumcivinf.obs = TRUE, cl.iv.obs = TRUE,
-                         mrt.iv.obs = TRUE, vss.iv.obs = TRUE)
+                         aucivinf.obs = TRUE, aumcivinf.obs = TRUE, cl.iv.inf.obs = TRUE,
+                         mrt.iv.inf.obs = TRUE, vss.iv.inf.obs = TRUE)
 ))
 summary(o_nca_iv)
 ```
 
-The warnings are expected: `aucivlast`, `aucivinf.obs`, and `aumcivinf.obs` are registered as depending on `auclast`, `aucinf.obs`, and `aumcinf.obs`, which are calculated without C0 and so cannot start at time 0 when there is no concentration there. The IV parameters, and `cl.iv.obs` (the dose divided by `aucivinf.obs`), are calculated. `mrt.iv.obs` and `vss.iv.obs` are calculated from `aucinf.obs` and `aumcinf.obs`, so they are `NA` for these data.
+The warnings are expected: `aucivlast`, `aucivinf.obs`, and `aumcivinf.obs` are registered as depending on `auclast`, `aucinf.obs`, and `aumcinf.obs`, which are calculated without C0 and so cannot start at time 0 when there is no concentration there. The IV parameters, and `cl.iv.inf.obs` (the dose divided by `aucivinf.obs`), are calculated. `mrt.iv.inf.obs` and `vss.iv.inf.obs` are calculated from `aucinf.obs` and `aumcinf.obs`, so they are `NA` for these data.
 
 The other IV parameters (`aucivint.*`, `aucivinf.pred`, and their AUMC equivalents) are calculated from the mean profile, without a standard error. For IV bolus dosing in general, see [Intravascular Dosing](intravascular.qmd).
 
