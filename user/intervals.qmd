@@ -99,6 +99,18 @@ as.data.frame(o_nca_subj) |>
   select(Subject, start, end, PPTESTCD, PPORRES)
 ```
 
+A group without an interval, or without concentration data in an interval (for example, placebo), still gives only a warning when other groups give results. When no group gives any result, or the intervals have no rows (a zero-row table given with `set_intervals()` or assigned to `o_data$intervals`), `pk.nca()` stops with the error `pknca_error_no_results` (≥ 0.13.0) after the per-group warnings. Before, it warned and returned an empty `PKNCAresults` object, which `summary()` could not summarize. Here the only interval is for a subject without data:
+
+```{r group-matching-no-results}
+tryCatch(
+  pk.nca(PKNCAdata(
+    o_conc_subset,
+    intervals = data.frame(Subject = "4", start = 0, end = 24, auclast = TRUE)
+  )),
+  pknca_error_no_results = function(e) conditionMessage(e)
+)
+```
+
 ---
 
 ## Default intervals with no `intervals` argument
