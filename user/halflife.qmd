@@ -294,6 +294,25 @@ as.data.frame(o_nca_incl) |>
 
 The two-point fit is accepted, with the warning "n must be > 2 for adj.r.squared": the adjusted R² is undefined for two points, so it is `NA` for this fit while `half.life` is reported.
 
+Because the marked points are fitted as given, they can describe a concentration that is not falling. When the manually selected points give a slope that is not negative, `lambda.z` is `NA` with the reason "Negative half-life estimated with manually-selected points" (≥ 0.13.0), so the parameters calculated from it (`aucinf.obs`, `cl.inf.obs`, ...) are missing for that interval only, and other intervals and subjects are calculated as usual. Before, `pk.nca()` stopped for every subject. Marking two points on the rising part of subject 1's profile shows it:
+
+```{r}
+d_conc_rising <- d_conc |>
+  filter(subject == "1") |>
+  mutate(incl_hl = ifelse(time %in% c(0.57, 1.12), TRUE, NA))
+
+o_nca_rising <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc_rising, conc ~ time | subject, include_half.life = "incl_hl"),
+  intervals = data.frame(start = 0, end = Inf, half.life = TRUE, aucinf.obs = TRUE)
+))
+
+as.data.frame(o_nca_rising) |>
+  filter(PPTESTCD %in% c("lambda.z", "half.life", "aucinf.obs")) |>
+  select(PPTESTCD, PPORRES, exclude)
+```
+
+The `half.life` row keeps the negative value of the fit, excluded with the same reason; `lambda.z` and `aucinf.obs` are `NA`.
+
 > **Note:** naming a point in `include_half.life` does not force it into the fit. BLQ and zero concentrations, and points at or before the end of the last dose (including an infusion's duration), are dropped first, exactly as for automatic selection.
 
 ---
