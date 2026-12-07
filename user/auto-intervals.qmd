@@ -405,6 +405,8 @@ tryCatch(
 
 ## The warnings and messages you may see
 
+Every warning raised while `PKNCAdata()` generates a group's intervals starts with the group, such as `"ID=3: "`, and is given once per group (≥ 0.13.0).
+
 | Condition class | When it is given |
 |---|---|
 | `pknca_warning_tau_irregular_dosing` | Missed doses or doses off schedule; the message names them |
