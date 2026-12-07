@@ -334,7 +334,7 @@ value_of <- function(param, trt, subj = 1) {
   (value_of("aucinf.obs", "IV") / value_of("totdose", "IV"))
 ```
 
-The reference for an absolute bioavailability is not derived from the route of administration; it was given here with `group_ref`. An `f.obs_ref` pointer or `interval_add_secondary()` work equally well. For relative bioavailability between two extravascular formulations, the reference is simply the other formulation's treatment value.
+The reference for an absolute bioavailability is not derived from the route of administration; it was given here with `group_ref`. An `f.inf.obs_ref` pointer or `interval_add_secondary()` work equally well. For relative bioavailability between two extravascular formulations, the reference is simply the other formulation's treatment value.
 
 ---
 
@@ -503,7 +503,7 @@ d_intervals_x <- data.frame(
   aucinf.obs  = c(TRUE, FALSE),
   ae          = c(FALSE, TRUE),
   clr.inf.obs     = c(FALSE, TRUE),
-  clr.obs_ref = c(NA, "plasma_0_6")
+  clr.inf.obs_ref = c(NA, "plasma_0_6")
 )
 
 as.data.frame(pk.nca(PKNCAdata(
@@ -595,7 +595,7 @@ summary(o_nca_md)
 These are documented as not yet supported in PKNCA 0.13.0:
 
 - Sparse concentration data (`PKNCAconc(sparse = TRUE)`) with any secondary parameter requested is an error.
-- The reference for absolute bioavailability is not derived from the route of administration; give it with `group_ref`, an `f.obs_ref` pointer, or `interval_add_secondary()`.
+- The reference for absolute bioavailability is not derived from the route of administration; give it with `group_ref`, an `f.inf.obs_ref` pointer, or `interval_add_secondary()`.
 - The CDISC `PPTESTCD` of a ratio does not depend on what the ratio compares (accumulation against metabolite ratio).
 - `exclude()` and the `exclude_nca_*()` functions do not propagate across a link (see above).
 - Molecular-weight adjustment of a metabolite ratio is not available.

@@ -52,7 +52,7 @@ $$C_{\text{trough}}(n) = C_{ss} \cdot \left(1 - e^{-k_{\text{tss}} \cdot n}\righ
 
 Reports TSS as the dose occasion at which the predicted concentration reaches a specified fraction of Css (default: 90% = `tss.fraction = 0.9`).
 
-Returns population, population-individual (popind), individual, and pooled single-model estimates (`single` fits one model to all data, ignoring subject differences).
+Returns population, population-individual (popind), individual, and pooled single-model estimates (`single` fits one model to the troughs of all subjects pooled, ignoring subject differences; with a `treatment` argument it fits each treatment's troughs on their own, ≥ 0.13.0).
 
 ```{r}
 tss_mono <- pk.tss.monoexponential(
@@ -73,6 +73,46 @@ tss_mono
 | `tss.monoexponential.popind` | TSS from mixed model with subject-level random effect for TSS (NA if not supported by data) |
 | `tss.monoexponential.individual` | TSS from individual-level fits |
 | `tss.monoexponential.single` | TSS ignoring between-subject variability |
+
+The `population` output has one row per subject (with the subject's `treatment` when the data have more than one) even when every row holds the same population estimate (≥ 0.13.0).
+
+### How each estimate came about (≥ 0.13.0)
+
+An `NA` in the table can mean that steady state was not reached, that a fit failed, or that a subject had too few troughs. The `"estimates"` attribute of the result tells them apart, with one row per estimate:
+
+```{r}
+tss_estimates <- attr(tss_mono, "estimates")
+tss_estimates |>
+  select(output, subject, estimate, lower, upper, level, status) |>
+  head(12)
+unique(tss_estimates$message)
+```
+
+| Column | Meaning |
+|---|---|
+| `type`, `output`, `treatment`, `subject` | Which estimate the row describes |
+| `estimate` | The TSS, as in the result's columns |
+| `lower`, `upper`, `level` | Confidence interval of the estimate, where one can be defended |
+| `status` | `"estimated"`, `"not_reached"` (steady state is not observed within the data; a monoexponential estimate is still given, extrapolated beyond the last trough, and a stepwise linear one is `NA`), `"fit_failed"`, `"insufficient_data"`, or `"no_random_effect"` |
+| `fit_warning` | Warnings of the fit that gave the estimate |
+| `message` | Why there is no estimate or no confidence interval |
+
+Confidence intervals are given for the population TSS (the Wald interval from `nlme::intervals()`, for each treatment when the selected model has a TSS by treatment) and for the individual fits (here, one for each subject). There is none for `popind`, which is a prediction of random effects, for `single` with several subjects, whose troughs are correlated within a subject, or for the stepwise linear method; the `message` column says so. The `level` argument (default 0.95) sets the confidence level:
+
+```{r}
+pk.tss.monoexponential(
+  conc        = d_tss$ctrough,
+  time        = d_tss$dose_number,
+  subject     = d_tss$Subject,
+  time.dosing = 1:n_doses,
+  output      = "population",
+  level       = 0.9
+) |>
+  attr("estimates") |>
+  select(output, estimate, lower, upper, level)
+```
+
+Read the attribute from the result of the call: `merge()` and selecting columns drop it, while selecting rows and dplyr verbs keep it unchanged (so it then still describes every estimate). Because every result carries the attribute, comparing a result with a plain data frame by `identical()` or `testthat::expect_equal()` fails on it; compare with `ignore_attr = "estimates"`.
 
 ### Changing the fraction threshold
 
@@ -108,13 +148,13 @@ tss_linear <- pk.tss.stepwise.linear(
 tss_linear
 ```
 
-The result is a data frame with a `tss.stepwise.linear` column containing the first dose occasion number where concentrations are deemed flat (or `NA` if steady state cannot be determined from the data).
+The result is a data frame with a `tss.stepwise.linear` column containing the first dose occasion number where concentrations are deemed flat, or a numeric `NA` if steady state cannot be determined from the data; its `"estimates"` attribute gives the status (≥ 0.13.0). With fewer dose times than `min.points`, the result is `data.frame(tss.stepwise.linear = NA_real_)` (before 0.13.0 it was a bare `NA`).
 
 ---
 
 ## Running both methods (`pk.tss`)
 
-`pk.tss()` runs both methods and returns results side by side:
+`pk.tss()` runs both methods and returns results side by side; its `"estimates"` attribute stacks the rows of both methods:
 
 ```{r}
 tss_combined <- pk.tss(
@@ -141,19 +181,43 @@ tss_combined
 | `tss.fraction` | `0.9` | monoexponential | Fraction of Css that defines "at steady state" |
 | `output` | `c("population","popind","individual","single")` | monoexponential | Which output types to return |
 | `min.points` | `3` | stepwise linear | Fewest dose occasions a linear model is fit to |
-| `level` | `0.95` | stepwise linear | Confidence level for the test of a nonzero slope |
+| `treatment` | — | both | Optional treatment identifiers; each treatment is estimated on its own |
+| `level` | `0.95` | both | Confidence level of the stepwise linear test of a nonzero slope and, since 0.13.0, of the monoexponential confidence intervals |
+| `check` | `TRUE` | both | Check the inputs, including that `subject` and `treatment` have no missing values and that no subject has two records at one time |
 | `verbose` | `FALSE` | both | Print model fitting details |
 
 ## When the models do not fit
 
 Both methods fit models, and the fits can fail when the troughs do not support them. That happens, for example, when the troughs are already flat from the first dose, are very noisy, or come from too few subjects or occasions. The warnings say which estimate is affected:
 
-- `nlme` warnings such as "nlminb() did not converge" or "Singular precision matrix" come from the population models that `pk.tss.monoexponential()` tries: random effects on Ctrough,ss and TSS, on TSS only, or on Ctrough,ss only. The best converged model by AIC is used.
-- `pknca_warning_tss_popind_no_random_effect`: the best population model has no random effect on TSS, so `tss.monoexponential.popind` is `NA`.
+- `pknca_warning_tss_population_fit_warning` (≥ 0.13.0): `pk.tss.monoexponential()` tries several population models (random effects on Ctrough,ss and TSS, on TSS only, or on Ctrough,ss only, and a TSS by treatment) and uses the best converged one by AIC. The `nlme` warnings of the selected model (such as "nlminb() did not converge" or "Singular precision matrix") are given as one warning that quotes them; those of the other candidates do not bear on the estimate and are shown only with `verbose = TRUE`, as a `pknca_message_tss_candidate_warnings` message.
+- `pknca_warning_tss_popind_no_random_effect`: the best population model has no random effect on TSS, so `tss.monoexponential.popind` is `NA` (status `"no_random_effect"`).
 - `pknca_warning_tss_population_no_convergence`: no population model converged, so `tss.monoexponential.population` and `tss.monoexponential.popind` are `NA`.
+- `pknca_warning_tss_individual_fit_failed` and `pknca_warning_tss_individual_fit_warning` (≥ 0.13.0): a `gnls` fit for `individual` or `single` failed (`NA`, status `"fit_failed"`), or gave an estimate with warnings.
+- `pknca_warning_tss_insufficient_data` (≥ 0.13.0): a subject (or treatment) with fewer than three troughs is not fit, and its estimate is `NA`.
+- `pknca_warning_tss_interval_failed` (≥ 0.13.0): `nlme` could not compute a confidence interval; the `"estimates"` attribute says why.
 - `pknca_warning_tss_stepwise_fit_failed` (≥ 0.13.0): steady state was not found and some stepwise linear fits failed. The warning names the start times that were skipped; before 0.13.0 the `NA` was silent.
 
 The simulated data above rise over several doses, so every model fits without a warning. Treat any of these warnings as a sign to plot the troughs and check that the design can show the approach to steady state.
+
+### Checks on the input (≥ 0.13.0)
+
+With `subject` given and `check = TRUE` (the default), two records for the same subject, treatment, and time are an error (`pknca_error_tss_duplicate_rows`), as is a missing `subject` or `treatment` (`pknca_error_tss_subject_na`, `pknca_error_tss_treatment_na`). Before 0.13.0 repeated records were fitted together, so, for example, plasma and blood troughs that no group separated were pooled:
+
+```{r}
+d_tss_dup <- bind_rows(d_tss, d_tss[1, ])
+tryCatch(
+  pk.tss.monoexponential(
+    conc        = d_tss_dup$ctrough,
+    time        = d_tss_dup$dose_number,
+    subject     = d_tss_dup$Subject,
+    time.dosing = 1:n_doses
+  ),
+  error = function(e) class(e)[1]
+)
+```
+
+Without `subject`, repeated times are pooled troughs and are allowed. The BLQ rules (the `conc.blq` option) are applied to each subject's troughs, in each treatment, on their own (≥ 0.13.0); before 0.13.0 they were applied to the troughs of all subjects pooled, so a subject's zero trough before its own first positive trough could be dropped as a "middle" BLQ value.
 
 > **Note:** TSS estimation requires **multiple dose occasions with consistent trough sampling**. It is not applicable to single-dose studies or studies where trough collection was inconsistent.
 
