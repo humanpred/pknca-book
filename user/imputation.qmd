@@ -157,7 +157,7 @@ as.data.frame(o_nca_shift) |>
   as.data.frame()
 ```
 
-With `start_predose_conc0`, the 20-hour subject would get a start concentration of 0 instead, and with the chain `"start_predose,start_cmin"` the interval minimum. The automatically generated intervals use these methods, so they move in the same way when a dose is not at time 0. For an interval starting before time 0 the reverse holds: a predose sample within the window is now shifted where it was not before.
+The warning is for the 20-hour subject, whose AUC cannot start before its first measurement in the interval. With `start_predose_conc0`, that subject would get a start concentration of 0 instead, and with the chain `"start_predose,start_cmin"` the interval minimum. The automatically generated intervals use these methods, so they move in the same way when a dose is not at time 0. For an interval starting before time 0 the reverse holds: a predose sample within the window is now shifted where it was not before.
 
 ```{r}
 o_data_pd <- PKNCAdata(o_conc, o_dose, impute = "start_predose")

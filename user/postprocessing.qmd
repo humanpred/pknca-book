@@ -96,7 +96,7 @@ as.data.frame(o_nca_missing) |>
   as.data.frame()
 ```
 
-`summary()` gives the same numbers either way, since it ignores an `NA`. `as.data.frame(filter_excluded = TRUE)` leaves out every row with a reason, so it now leaves out these `NA` rows too:
+The warnings printed by the calculation say the same thing as the reasons. `summary()` gives the same numbers either way, since it ignores an `NA`. `as.data.frame(filter_excluded = TRUE)` leaves out every row with a reason, so it now leaves out these `NA` rows too:
 
 ```{r}
 nrow(as.data.frame(o_nca_missing))
