@@ -372,7 +372,7 @@ interval_add_param(d_edit, param_pattern = "^aucint\\.(last|all)$") |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-Removing every parameter from every interval is an error (`pknca_error_interval_nothing_remains`), since nothing would be left to calculate. An argument that these functions do not take is an error too (`pknca_error_unknown_argument`, ≥ 0.13.0); before, `interval_add_param(intervals, "auclast", start = 0, end = 12)` silently added `auclast` to every interval. Select intervals by their times with `target_groups` instead:
+Removing every parameter from every interval is an error (`pknca_error_interval_nothing_remains`), since nothing would be left to calculate. An argument that these functions do not take is an error too (`pknca_error_unknown_argument`): `interval_add_param(intervals, "auclast", start = 0, end = 12)` stops rather than adding `auclast` to every interval. Select intervals by their times with `target_groups` instead:
 
 ```{r edit-unknown-argument}
 tryCatch(
@@ -541,7 +541,7 @@ nrow(d_renames)
 head(d_renames, 10)
 ```
 
-An earlier name still works: it calculates the value of its current name and reports it under the name requested, with the warning `pknca_warning_deprecated_parameter` once per session. The exclusion rules (`exclude_nca_*()`) read a parameter requested by its earlier name, and `pknca_parameter_table()` and `pknca_units_table()` still list the earlier names, but `pknca_interval_table()` no longer offers them. Update interval specifications to the current names:
+An earlier name still works: it calculates the value of its current name and reports it under the name requested, with the warning `pknca_warning_deprecated_parameter` once per session. The exclusion rules (`exclude_nca_*()`) read a parameter requested by its earlier name, and `pknca_parameter_table()` and `pknca_units_table()` still list the earlier names, and `pknca_interval_table()` keeps their columns (so `include = "cl.obs"` still works) but never selects them by default. Update interval specifications to the current names:
 
 ```{r renames-warning}
 d_int_old <- data.frame(start = 0, end = Inf, cl.obs = TRUE)
