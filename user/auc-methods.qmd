@@ -368,7 +368,7 @@ as.data.frame(o_nca_aumc) |>
 
 These interval parameters are requested the same way as AUCs and often accompany them.
 
-### AUC above a threshold (`aucabove.*`)
+### AUC above a threshold (`aucabove.*`) {#auc-above-a-threshold}
 
 `aucabove.*` computes the area under the curve above a reference concentration — useful for quantifying exposure above a minimum effective concentration (for the duration above it, see `time.above`).
 

@@ -3,6 +3,7 @@ title: "PKNCA: Noncompartmental Analysis in R"
 ---
 
 ```{r version-info, include=FALSE}
+library(PKNCA)
 pknca_ver <- as.character(packageVersion("PKNCA"))
 ```
 
@@ -68,16 +69,46 @@ PKNCA 0.13.0 is a large release; the package [NEWS](https://humanpred.github.io/
 - **Automatic intervals rebuilt (breaking)** — when no intervals are given, `PKNCAdata()` builds them from the dosing regimen: a single dose gets one interval from the dose to infinity with `start_predose_conc0` imputation, and repeated dosing gets an interval between each pair of sampled consecutive doses, chosen segment by segment when the regimen changes. `auto.interval.method = "legacy"` restores the previous behavior. See [Automatic Intervals and Dosing Regimens](user/auto-intervals.qmd).
 - **Dosing-regimen detection** — `find.dose.regimen()` and a reworked `find.tau()`, nominal times, and time units for `tau`.
 - **Secondary parameters in one run** — bioavailability, accumulation and metabolite ratios, and renal clearance computed across intervals and groups with `interval_id`/`*_ref` columns and `interval_add_secondary()`. See [Secondary Parameters](user/secondary-parameters.qmd).
-- **Bioavailability renamed (breaking)** — `f` is now `f.inf.obs`, alongside `f.inf.pred`, `f.last`, and the `f.int.*` family.
+- **Bioavailability renamed (breaking)** — `f` is now `f.inf.obs`, alongside `f.inf.pred`, `f.last`, `f.all`, and the `f.int.*` family; requesting `f` is an error that names `f.inf.obs`.
 - **Bioequivalence** — the `be_*` functions assess average, scaled, and narrow-therapeutic-index bioequivalence and descriptive comparisons. See [Bioequivalence](user/bioequivalence.qmd).
 - **Sparse NCA unified (breaking names)** — sparse results use the standard parameter names (`auclast`, `aucinf.obs`, `aucivinf.obs`, …) with `_se` and `_df` companions; the AUC to infinity includes the uncertainty of λz by the delta method; IV bolus, batch designs, and `sparse_bootstrap()` are supported. See [Sparse PK Sampling](user/sparse.qmd).
-- **Dose-aware partial AUCs (breaking)** — every `aucint`/`aumcint` parameter is dose-aware; the `.dose` variants are retired.
+- **Dose-aware partial AUCs (breaking)** — every `aucint`/`aumcint` parameter is dose-aware and uses the interval's imputation; the `.dose` variants are deprecated earlier names of the parameters without `.dose`.
 - **Data quality checks** — `pknca_missing_samples()` and the `exclude_nca_tmax_coverage()` exclusion rule. See [Data Quality Checks](user/data-quality.qmd).
 - **Date-time data and CDISC output** — POSIXct/Date times, SDTM time references (PPSTINT, PPENINT, PPTPTREF, PPRFTDTC), PPGRPID, and `as.data.frame(results, out_format = "cdisc")`. See [Date-Time Data and Time References](user/datetime.qmd) and [Regulatory & CDISC](user/regulatory.qmd).
 - **Half-life** — Tobit regression through the full `pk.nca()` pipeline (`PKNCAconc(lloq = )`), point-selection controls, `lambda.z.corrxy`, and `get_halflife_fit()`/`get_halflife_curve()` for plotting the fit.
 - **Interval tools** — `pknca_interval_table()`, `pknca_presets()`, `pknca_parameter_table()`, and the `interval_add_param()` family.
-- **Expanded parameters** — the `cl.*`, `kel.*`, `mrt.*`, `vss.*`, and `vz.*` families, `aumciv*`, `aumcint*`, `tmin`, and excretion parameters (`volpk`, `ermax`, `ertmax`, `ertlst`, `clr.*.dn`).
-- **Post-processing and units** — `normalize()`/`normalize_by_col()`, and `pknca_units_table()` built automatically by `PKNCAdata()`.
+- **Expanded parameters** — the `cl.*`, `kel.*`, `mrt.*`, `vss.*`, `vz.*`, and `thalf.eff.*` families on every AUC basis, the average concentrations `cav.last`, `cav.all`, `cav.iv.*`, and `cav.ivint.*`, `aucivint.inf.*`, `aumciv*`, `aumcint*`, `tmin`, and excretion parameters (`volpk`, `ermax`, `ertmax`, `ertlst`, `erint`, `erlst`, `clr.all`, `clr.int.*`). See the [AUC chapter](user/auc-methods.qmd) and the [Intravascular chapter](user/intravascular.qmd).
+- **Ratios and metabolite ratios** — `ratio.<base>` for 38 concentrations, AUCs, and amounts, made by a rule (`pknca_parameter_rules()`), and the metabolite-to-parent ratios `mr.<base>`, with a molar ratio from a units table per analyte. See [Secondary Parameters](user/secondary-parameters.qmd#ratios).
+- **Time to steady state** — the `"estimates"` attribute says how each estimate came about and gives confidence intervals. See [Time to Steady State](user/tss.qmd).
+- **Unbound concentrations** — `PKNCAconc(frac_unbound = )` gives total and unbound results in one run. See the [Workflow chapter](user/workflow.qmd#unbound-concentrations).
+- **Bioequivalence endpoint rules** — the expanding-limits frameworks widen only the endpoints their guidances allow (EMA and GCC: Cmax; Health Canada: AUC), with a `rule` column and the `widen_endpoints` and `widen_default` arguments.
+- **Interval checks** — a warning for parameters on more than one AUC basis (`pknca_warning_interval_inconsistent_parameters`), `pknca_interval_table(auc_type = "all")`, and unknown arguments to the `interval_add_*()` helpers are errors. See [Interval Selection](user/intervals.qmd#validating-intervals).
+- **Post-processing and units** — `normalize()`/`normalize_by_col()`, `update()` on results, `pknca_units_table()` built automatically by `PKNCAdata()`, `"mcg"` as a unit, and secondary parameters standardized with each side's conversion.
+
+### Breaking changes and how to migrate
+
+Each item says what changed and what to write instead.
+
+- **Parameter names name their AUC basis.** `cl.obs` is now `cl.inf.obs`, and likewise for `kel`, `mrt`, `vz`, `vss`, `thalf.eff`, `f`, and `clr` (with their `.iv` and multiple-dose forms); `aucpext.obs` is `aucpext.inf.obs`, `cav` is `cav.last`, `aucivpbextlast` is `aucivpbext.last`, and underscores became dots (`count.conc`, `time.above`, `tobit.residual`). The earlier names still calculate, with the warning `pknca_warning_deprecated_parameter`. *Instead:* request the current names; `pknca_parameter_renames()` maps them, for example to rename the columns of an existing interval specification (the `PPTESTCD` values of saved results map the same way):
+
+  ```{r whats-new-renames}
+  d_intervals_old <- data.frame(start = 0, end = Inf, cmax = TRUE, cl.obs = TRUE,
+                                aucpext.obs = TRUE, count_conc = TRUE)
+  d_renames <- pknca_parameter_renames()
+  is_old <- names(d_intervals_old) %in% d_renames$historical
+  names(d_intervals_old)[is_old] <-
+    d_renames$current[match(names(d_intervals_old)[is_old], d_renames$historical)]
+  names(d_intervals_old)
+  ```
+
+  See [Renamed parameters](user/intervals.qmd#renamed-parameters).
+- **`NA` results carry their reason.** Calculation functions such as `pk.calc.cmax()` return `NA` with an `exclude` attribute, and direct AUC results carry a `"method"` attribute, so `identical(x, NA)` and `expect_equal(x, 23.5)` on a direct result fail. *Instead:* compare `as.numeric(x)`, or use `ignore_attr = TRUE`. In `pk.nca()` results the reasons fill the `exclude` column, so `as.data.frame(filter_excluded = TRUE)` now drops those `NA` rows. See [Post-Processing](user/postprocessing.qmd#why-a-result-is-na) and [Validation](user/validation.qmd#comparing-a-direct-calculation-in-a-test).
+- **AUC above a threshold interpolates the crossings.** `aucabove.predose.all` and `aucabove.trough.all` change when a profile crosses the threshold. *Instead:* no code change; rerun and expect new values. See the [AUC chapter](user/auc-methods.qmd#auc-above-a-threshold).
+- **A negative dose is an error** (`pknca_error_dose_negative`). *Instead:* correct the dose, or mark the row with the `exclude` column of `PKNCAdose()`.
+- **Renal clearance and excretion rates.** A renal clearance with a zero or negative AUC is `NA` ("AUC is zero or negative"), and `ermax`, `ertmax`, `ertlst`, and `erlst` are `NA` when a collection with a volume has no concentration. The `clr.*.dn` parameters are not registered. *Instead:* divide `clr.*` by the dose with `pk.calc.dn()`. See [Urine Excretion](user/urine-excretion.qmd).
+- **Imputation.** `start_predose` and `start_predose_conc0` measure `max_shift` back from the interval start, not from time 0; a missing concentration at the start is no measurement; and the interval AUCs use the interval's imputation. *Instead:* no code change; results move for intervals that do not start at 0, for missing start rows, and for interval AUCs with a start imputation. See [Imputation](user/imputation.qmd).
+- **Time to steady state.** Every result has an `"estimates"` attribute, `single` fits each treatment, `population` has one row per subject, and repeated records of a subject and time are an error. *Instead:* compare results with `ignore_attr = "estimates"`, and remove duplicate trough records or add the column that tells them apart. See [Time to Steady State](user/tss.qmd).
+- **Bioequivalence.** The EMA, GCC, and Health Canada frameworks no longer widen every endpoint, and the GCC follows the EMA rules instead of a fixed 75.00-133.33%. *Instead:* to keep widening an endpoint the guidance does not widen, name it in `widen_endpoints`; to judge without widening, set `widen_default = FALSE`. See [Bioequivalence](user/bioequivalence.qmd#which-endpoints-widen).
 
 ---
 

@@ -74,7 +74,7 @@ df |>
   arrange(subject)
 ```
 
-### Why a result is `NA` (≥ 0.13.0)
+### Why a result is `NA` (≥ 0.13.0) {#why-a-result-is-na}
 
 A parameter that is `NA` because of missing or unusable data says why in the `exclude` column: "All concentrations are missing" for `cmax`, `tmax`, `tlast`, and the other simple parameters, "AUC is zero or negative" for clearance, "Dose is missing" for the dose-based parameters, and so on. Everything calculated from such a result carries its reason, and when a result has more than one reason the text starts with the root cause and lists each reason once. Before 0.13.0 the `exclude` column of many of these `NA` results was empty. Here subject B has no measured concentration:
 
