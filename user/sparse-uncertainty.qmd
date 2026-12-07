@@ -170,6 +170,7 @@ The vignette's simulation study (one- and two-compartment models, oral and IV bo
 - **The bootstrap gives intervals for any parameter, but they are too narrow with few animals per timepoint.** With three or four animals per timepoint, prefer the analytical standard errors for the AUCs, and use `sparse_bootstrap()` for parameters and comparisons that have none, such as Cmax and ratios between groups. With about 20 or more animals per timepoint, the bootstrap standard error was accurate and its intervals matched the delta method's.
 - **With many animals, the bias of the sparse estimate dominates.** BLQ samples counted as zero in the late means, and the extrapolation of a mean of animals with different elimination rates, biased the AUC to infinity low whatever the number of animals and whichever half-life was used, so with many animals every confidence interval missed the truth more often than its nominal level.
 - **Geometric-mean profiles were evaluated and not adopted.** They were similarly accurate and as precise or modestly more precise, but they estimate a different quantity (the typical animal rather than the population mean curve), need a rule for BLQ samples that drives their results, and fall outside the variance methods for sparse AUCs, which are for arithmetic means.
+- **The bias does not go away with more animals.** The vignette also shows what the sparse half-life and AUC to infinity converge to with infinitely many animals, with sampling to 24, 48, and 72 hours: the half-life of the mean profile lengthens with the sampling duration, and the bias of the AUC to infinity splits into that of the linear trapezoidal AUC to the last time, of the mean there, and of the extrapolation. BLQ samples counted as zero lower the last mean and steepen the fitted slope, which accounts for most of the bias they add. The vignette also compares PKNCA's intervals with the asymptotic and bootstrap-t intervals of Wolfsegger and Jaki (2005) and of the PK package, and with the treatments of BLQ samples of Barnett et al. (2021), on the same simulated data.
 - **The Tobit half-life was evaluated with BLQ samples and not adopted for the sparse AUC.** The Tobit fit of the mean profile gave nearly the same AUC to infinity as the log-linear fit and has no delta-method standard error. A (mixed-effects) Tobit fit of the individual samples was slightly less biased and more precise, but adding its variance to Yuan's covered less well than the delta method with slow elimination, and neither Tobit fit removed the bias that BLQ samples cause.
 
 ### Bootstrap and the delta method on the same data
@@ -200,6 +201,8 @@ With 4 animals per timepoint, resampling understates the variance of each mean b
 ## References
 
 Bailer AJ. Testing for the equality of area under the curves when using destructive measurement techniques. *J Pharmacokinet Biopharm*. 1988;16(3):303-309.
+
+Barnett HY, Geys H, Jacobs T, Jaki T. Methods for non-compartmental pharmacokinetic analysis with observations below the limit of quantification. *Stat Biopharm Res*. 2021;13(1):59-70.
 
 Holder DJ. Comments on Nedelman and Jia's extension of Satterthwaite's approximation applied to pharmacokinetics. *J Biopharm Stat*. 2001;11(1-2):75-79.
 
