@@ -117,9 +117,7 @@ o_be_design
 
 `be_dataset()` keeps every parameter row of the results (here all the parameters of the preset); the endpoint filter is applied when each endpoint is fit.
 
-::: {.callout-warning}
-In the PKNCA development version documented here, `be_assess()` and `be_compare()` classify the design from all the rows of `be_dataset()`, which include every calculated parameter (or every `PPTESTCD` of a long data frame). A 2x2 crossover with several calculated parameters is then reported as `"full_replicate"`, and a parallel study with several parameters stops with an `lme4` error. Passing the design from `be_design()` on a single endpoint, as `design = o_be_design` below, gives the correct classification.
-:::
+`be_assess()`, `be_compare()`, and `be_fit_models()` classify the design the same way, from the subjects, periods, and treatments of the requested endpoints with one row per subject and period (≥ 0.13.0), so long data with several `PPTESTCD` values give the study design: a 2x2 crossover with Cmax and AUC rows is `"2x2x2"`. An administration whose value is missing (an `aucinf.obs` without an estimable λz) still counts, so missing values do not change the design. `be_dataset()` stops with `pknca_error_be_dataset_duplicate_period` when an endpoint has more than one value for a subject and period (results with several intervals), and with `pknca_error_be_dataset_design_conflict` when endpoints disagree on a subject's treatment or sequence in a period.
 
 ### The BE assessment
 
@@ -131,8 +129,7 @@ o_be <- be_assess(
   reference_col = "formulation",
   reference_value = "R",
   endpoints = c("cmax", "auclast", "aucinf.obs"),
-  regulator = "ABE",
-  design = o_be_design
+  regulator = "ABE"
 )
 o_be
 ```
@@ -192,22 +189,28 @@ The C~max~ row matches the first row of `o_be` above. `o_fit$model` is the fitte
 | `regulator` | Framework | Design required | Auto `model_type` |
 |---|---|---|---|
 | `"ABE"` | Average BE: 90% CI within 80.00-125.00% | test and reference | `"lmer"` (crossover, replicate) or `"anova"` (parallel) |
-| `"EMA"` | Average BE with expanding limits (ABEL), k = 0.76, cap at CV~wR~ 50% | replicated reference | `"lmer"` |
-| `"HC"` | Health Canada ABEL, k = 0.76, cap at CV~wR~ 57.382% (upper limit 150%) | replicated reference | `"lmer"` |
-| `"GCC"` | Gulf Cooperation Council: fixed 75.00-133.33% when CV~wR~ > 30% | replicated reference | `"lmer"` |
+| `"EMA"` | Average BE with expanding limits (ABEL) for Cmax, k = 0.76, cap at CV~wR~ 50%; AUC at 80.00-125.00% | replicated reference | `"lmer"` |
+| `"HC"` | Health Canada ABEL for AUC, k = 0.76, cap at CV~wR~ 57.382% (upper limit 150%); Cmax by its point estimate alone | replicated reference | `"lmer"` |
+| `"GCC"` | Gulf Cooperation Council guidelines version 3.2 (2024): the EMA rules | replicated reference | `"lmer"` |
 | `"FDA"` | FDA reference-scaled average BE (RSABE), linearized criterion, scaling when s~wR~ ≥ 0.294 | replicated reference | `"isc"` |
 | `"NTID"` | FDA narrow therapeutic index: scaled bound, conventional 90% CI, and upper 90% bound of s~wT~/s~wR~ ≤ 2.5 | full replicate | `"isc"` |
 | `"HVNTID"` | FDA highly variable NTID: conventional 90% CI and the s~wT~/s~wR~ bound | full replicate | `"isc"` |
 | `"descriptive"` | No decision: estimates as for `"ABE"`, no limits or pass/fail | test and reference | as for `"ABE"` |
 
-All decision frameworks also require the point estimate to fall within 80.00-125.00%. The FDA frameworks use intra-subject contrasts (`"isc"`) for the GMR, as the guidances specify, regardless of the design.
+All decision frameworks also require the point estimate to fall within 80.00-125.00%.
+
+### Which endpoints widen (≥ 0.13.0) {#which-endpoints-widen}
+
+The expanding-limits frameworks widen only the endpoints their guidances allow. The EMA and the GCC widen Cmax and keep AUC at 80.00-125.00%; Health Canada widens AUC and judges Cmax by its point estimate alone (80.0-125.0%, with no requirement on its confidence interval). The other parameters the guidances name are judged like Cmax (Cmax,ss, Cmin,ss, Ctau,ss, and the urinary maximum excretion rate `ermax`) or like AUC (AUC(0-tau), AUC(0-72h), Cav, and the urinary amount excreted `ae`), matched by PKNCA name or CDISC `PPTESTCD` code. The `rule` column names the criterion each row used: `"ABE"`, `"ABEL"`, `"PE"` (point estimate only), `"RSABE"`, `"NTID"`, or `"HVNTID"`, and the caption names each endpoint's rule and cites the source guidance.
+
+Two arguments of `be_assess()` and `be_compare()` change the choice. `widen_endpoints` adds endpoints to those that widen, for example `"aucint.last"` for a partial AUC of a modified-release product under the EMA modified-release guideline; `be_compare()` adds them to each framework's own choice. `widen_default = FALSE` drops the framework's own choice, as when the protocol did not specify widening in advance. An endpoint that is neither a PKNCA parameter nor a CDISC code keeps 80.00-125.00% under these frameworks, with a warning, unless it is named in `widen_endpoints`. Widened limits never narrow below 80.00-125.00%. The FDA frameworks use intra-subject contrasts (`"isc"`) for the GMR, as the guidances specify, regardless of the design.
 
 ```{r regulator}
 be_regulator("EMA")
 be_regulator("FDA")
 ```
 
-`be_expand_limits()` gives the acceptance limits of the ABEL frameworks for a within-reference standard deviation s~wR~ (on the log scale). Below CV~wR~ = 30% they are the conventional 80.00-125.00%; above it EMA and Health Canada widen with s~wR~ up to their caps, while the GCC switches to a fixed band:
+`be_expand_limits()` gives the acceptance limits of the ABEL frameworks for a within-reference standard deviation s~wR~ (on the log scale). Below CV~wR~ = 30% they are the conventional 80.00-125.00%; above it they widen with s~wR~ up to each framework's cap:
 
 ```{r expand-limits}
 cvwr <- c(0.25, 0.35, 0.45, 0.50, 0.60)
@@ -220,7 +223,7 @@ for (regulator in c("EMA", "HC", "GCC")) {
 d_limits
 ```
 
-Both EMA and Health Canada use k = 0.76, so their limits agree up to CV~wR~ = 50%. Above that the EMA limits stay at their cap of 69.84-143.19%, while the Health Canada limits keep widening to their cap at CV~wR~ = 57.382%; at 60% both are capped (66.67-150.00% for Health Canada). The GCC band does not depend on CV~wR~ once it exceeds 30%.
+Both EMA and Health Canada use k = 0.76, so their limits agree up to CV~wR~ = 50%. Above that the EMA limits stay at their cap of 69.84-143.19%, while the Health Canada limits keep widening to their cap at CV~wR~ = 57.382%; at 60% both are capped (66.67-150.00% for Health Canada). The GCC follows the EMA rules, so its limits are the EMA limits; before PKNCA 0.13.0 it used a fixed 75.00-133.33% band above CV~wR~ = 30%.
 
 ---
 
@@ -228,7 +231,7 @@ Both EMA and Health Canada use k = 0.76, so their limits agree up to CV~wR~ = 50
 
 Highly variable drugs (within-subject CV above 30%) rarely meet the fixed 80.00-125.00% limits, so the scaled frameworks widen the limits (or scale the criterion) by the within-reference variability. Estimating that variability needs the reference given more than once: a replicate design.
 
-`be_assess()` also accepts a tidy long data frame in the layout of `as.data.frame()` on PKNCA results: a `PPTESTCD` column of parameter names, a `PPORRES` (or `PPSTRES`) column of values, an optional `PPORRESU` (or `PPSTRESU`) column of units, and the subject, sequence, period, and treatment columns. Here we simulate the AUC~last~ of a four-period full replicate design (sequences TRTR and RTRT) with a within-reference CV of 45% and a within-test CV of 40%.
+`be_assess()` also accepts a tidy long data frame in the layout of `as.data.frame()` on PKNCA results: a `PPTESTCD` column of parameter names, a `PPORRES` (or `PPSTRES`) column of values, an optional `PPORRESU` (or `PPSTRESU`) column of units, and the subject, sequence, period, and treatment columns. Here we simulate the C~max~ of a four-period full replicate design (sequences TRTR and RTRT) with a within-reference CV of 45% and a within-test CV of 40%.
 
 ```{r sim-replicate}
 set.seed(20251015)
@@ -241,10 +244,10 @@ d_rep <- merge(d_rep_subjects, data.frame(period = 1:4))
 d_rep <- d_rep[order(d_rep$subject, d_rep$period), ]
 d_rep$treatment <- substr(d_rep$sequence, d_rep$period, d_rep$period)
 sw <- ifelse(d_rep$treatment == "R", sqrt(log(0.45^2 + 1)), sqrt(log(0.40^2 + 1)))
-d_rep$PPTESTCD <- "auclast"
+d_rep$PPTESTCD <- "cmax"
 d_rep$PPORRES <-
   exp(log(100) + ifelse(d_rep$treatment == "T", log(1.05), 0) + d_rep$eta + rnorm(nrow(d_rep), sd = sw))
-d_rep$PPORRESU <- "hr*ng/mL"
+d_rep$PPORRESU <- "ng/mL"
 d_rep$eta <- NULL
 
 be_design(d_rep, "subject", "sequence", "period", "treatment", reference_value = "R")
@@ -259,41 +262,53 @@ be_within_var(
 )
 ```
 
-Under the EMA framework the limits widen with the estimated s~wR~. The estimated CV~wR~ (52.29%) is above the EMA cap of 50%, so the limits are the capped 69.84-143.19%:
+Under the EMA framework the limits for C~max~ widen with the estimated s~wR~. The estimated CV~wR~ (52.29%) is above the EMA cap of 50%, so the limits are the capped 69.84-143.19%:
 
 ```{r be-ema}
 o_be_ema <- be_assess(
   d_rep, reference_col = "treatment", reference_value = "R",
-  endpoints = "auclast", regulator = "EMA"
+  endpoints = "cmax", regulator = "EMA"
 )
 o_be_ema
 ```
 
 The FDA RSABE framework reports the linearized (Howe/Hyslop) upper bound in `criterion` instead of limits; it passes when the bound is at most zero (and the point estimate is within 80.00-125.00%):
 
+With `widen_default = FALSE`, as when the protocol did not specify widening, the same data are judged against 80.00-125.00%:
+
+```{r be-ema-no-widening}
+as.data.frame(be_assess(
+  d_rep, reference_col = "treatment", reference_value = "R",
+  endpoints = "cmax", regulator = "EMA", widen_default = FALSE
+))[, c("endpoint", "rule", "limit_lower", "limit_upper", "pass")]
+```
+
 ```{r be-fda}
 o_be_fda <- be_assess(
   d_rep, reference_col = "treatment", reference_value = "R",
-  endpoints = "auclast", regulator = "FDA"
+  endpoints = "cmax", regulator = "FDA"
 )
 as.data.frame(o_be_fda)[, c("gmr_percent", "ci_lower", "ci_upper", "cvwr_percent", "swr", "criterion", "pass")]
 ```
 
 ### Comparing frameworks
 
-`be_compare()` runs the same study under several frameworks at once (the default is `c("ABE", "EMA", "HC", "GCC", "FDA")`), and `summary()` gives the endpoint-by-regulator pass/fail grid:
+`be_compare()` runs the same study under several frameworks at once (the default is `c("ABE", "EMA", "HC", "GCC", "FDA")`), and `summary()` gives the endpoint-by-regulator pass/fail grid. To show how the frameworks treat C~max~ and AUC differently, the same simulated values are given a second time as `auclast`:
 
 ```{r be-compare}
+d_rep_auc <- d_rep
+d_rep_auc$PPTESTCD <- "auclast"
+d_rep_auc$PPORRESU <- "hr*ng/mL"
 o_be_compare <- be_compare(
-  d_rep, reference_col = "treatment", reference_value = "R",
-  endpoints = "auclast",
+  rbind(d_rep, d_rep_auc), reference_col = "treatment", reference_value = "R",
+  endpoints = c("cmax", "auclast"),
   regulators = c("ABE", "EMA", "HC", "GCC", "FDA", "NTID", "HVNTID")
 )
 o_be_compare
 summary(o_be_compare)
 ```
 
-Every framework passes for these data, but the limits differ: the Health Canada limits (68.82-145.30%) are wider than the capped EMA limits, and the GCC uses its fixed 75.00-133.33%. The FDA family reports the intra-subject-contrast interval (82.46-106.24%) rather than the mixed-model interval (81.78-107.12%). With a GMR or variability nearer the limits, the decision can differ between frameworks for the same data. A framework that the design cannot support is skipped with a `pknca_warning_be_skipped_framework` warning (or, with `be_assess()`, stops with `pknca_error_be_infeasible_design`). For example, the 2x2 crossover from the start of the chapter cannot support EMA scaling:
+Every framework passes for these data, but the rules differ by endpoint: the EMA and the GCC widen C~max~ to the capped 69.84-143.19% and keep AUC at 80.00-125.00%, while Health Canada widens AUC to 68.82-145.30% and judges C~max~ by its point estimate alone (`rule` `"PE"`). The FDA family reports the intra-subject-contrast interval (82.29-106.45%) rather than the mixed-model interval (81.78-107.12%). With a GMR or variability nearer the limits, the decision can differ between frameworks for the same data. A framework that the design cannot support is skipped with a `pknca_warning_be_skipped_framework` warning (or, with `be_assess()`, stops with `pknca_error_be_infeasible_design`). For example, the 2x2 crossover from the start of the chapter cannot support EMA scaling:
 
 ```{r be-compare-skip}
 be_compare(
@@ -308,13 +323,12 @@ PKNCA assesses a completed study; power and sample-size planning for these desig
 
 ## Parallel designs
 
-In a parallel design each subject receives one formulation, so there is no within-subject comparison. `be_assess()` detects one observation per subject and fits a fixed-effects ANOVA (`model_type = "anova"`) without a subject term. A `period` column is still required (here every subject is in period 1), and `sequence` may be absent.
+In a parallel design each subject receives one formulation, so there is no within-subject comparison. `be_assess()` detects one observation per subject and fits a fixed-effects ANOVA (`model_type = "anova"`) without a subject term. No `period` column is needed when each subject has one row per endpoint (≥ 0.13.0; the data are then one period), and `sequence` may be absent.
 
 ```{r sim-parallel}
 set.seed(20261015)
 d_parallel <- data.frame(
   subject = 1:40,
-  period = 1,
   treatment = rep(c("R", "T"), each = 20),
   PPTESTCD = "cmax",
   PPORRESU = "ng/mL"
@@ -330,6 +344,16 @@ summary(o_be_parallel)
 ```
 
 The confidence interval is wide because between-subject variability is part of every comparison in a parallel design.
+
+An endpoint that cannot give a comparison stops `be_assess()` with an error that inherits from `pknca_error_be_not_estimable`: `pknca_error_be_too_few_subjects` for fewer than two subjects, `pknca_error_be_single_treatment` without values for both the reference and a test formulation, `pknca_error_be_lmer_failed` when `lme4::lmer()` cannot fit the mixed model (such as a 2x2 crossover of two subjects), and `pknca_error_be_no_df` when a confidence interval has no degrees of freedom, as for a parallel study of one subject per arm:
+
+```{r be-not-estimable}
+tryCatch(
+  be_assess(d_parallel[c(1, 21), ], reference_col = "treatment",
+            reference_value = "R", endpoints = "cmax"),
+  error = function(e) class(e)[1:3]
+)
+```
 
 ---
 

@@ -83,7 +83,13 @@ d_methods$description
 | `PKNCA_impute_method_start_predose_conc0` | `"start_predose_conc0"` | Keeps a concentration measured at the start; otherwise shifts a predose concentration there like `start_predose`; otherwise adds 0 (≥ 0.13.0) |
 | `PKNCA_impute_method_end_conc_drop` | `"end_conc_drop"` | Drops a concentration measured exactly at the interval end from that interval (≥ 0.13.0) |
 
-The four `start_*` methods act at the **start** of the interval; `end_conc_drop` acts at its end. You can inspect the signatures with `args()`:
+The four `start_*` methods act at the **start** of the interval; `end_conc_drop` acts at its end. The `drop_missing_start` column (≥ 0.13.0) says which methods treat a row at the start time with a missing concentration as no measurement (see [A missing concentration at the start](#a-missing-concentration-at-the-start) below):
+
+```{r}
+d_methods[, c("method", "drop_missing_start")]
+```
+
+You can inspect the signatures with `args()`:
 
 ```{r}
 args(PKNCA_impute_method_start_conc0)
@@ -122,7 +128,36 @@ outside the current interval for the most recent observed concentration. The
 `max_shift` argument caps how far forward that pre-dose sample may be shifted
 to the interval start: it defaults to 5% of the interval duration
 (`0.05 * (end - start)`), or, when `end` is infinite, 5% of the time from
-`start` to the last sample.
+`start` to the last sample. The window is measured back from the start of the
+interval (≥ 0.13.0). In PKNCA 0.10.0 to 0.12.1 it was measured back from time
+0, so for an interval starting later, such as a dosing interval of
+multiple-dose data, the most recent predose sample was shifted to the start
+however long before the start it was. Here the interval from 24 to 48 hours
+allows a shift of 1.2 hours: a predose sample at 23.9 hours is shifted, and one
+at 20 hours is not, so that interval has no start concentration:
+
+```{r}
+d_conc_shift <- data.frame(
+  Subject = rep(c("23.9 h", "20 h"), each = 7),
+  time = c(0, 2, 8, 23.9, 26, 32, 48,
+           0, 2, 8, 20,   26, 32, 48),
+  conc = c(0, 6, 4, 2.2, 7, 5, 2.5,
+           0, 6, 4, 2.6, 7, 5, 2.5)
+)
+d_dose_shift <- data.frame(Subject = rep(c("23.9 h", "20 h"), each = 2),
+                           time = c(0, 24), dose = 100)
+o_nca_shift <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc_shift, conc ~ time | Subject),
+  PKNCAdose(d_dose_shift, dose ~ time | Subject),
+  intervals = data.frame(start = 24, end = 48, cstart = TRUE, auclast = TRUE),
+  impute = "start_predose"
+))
+as.data.frame(o_nca_shift) |>
+  select(Subject, PPTESTCD, PPORRES) |>
+  as.data.frame()
+```
+
+The warning is for the 20-hour subject, whose AUC cannot start before its first measurement in the interval. With `start_predose_conc0`, that subject would get a start concentration of 0 instead, and with the chain `"start_predose,start_cmin"` the interval minimum. The automatically generated intervals use these methods, so they move in the same way when a dose is not at time 0. For an interval starting before time 0 the reverse holds: a predose sample within the window is now shifted where it was not before.
 
 ```{r}
 o_data_pd <- PKNCAdata(o_conc, o_dose, impute = "start_predose")
@@ -206,6 +241,56 @@ nothing, the interval still has no concentration at its start time, and
 `auclast` is `NA` (the warning printed by the chunk explains why).
 `start_predose_conc0` finds no predose sample either, falls back to adding a
 zero, and so matches `start_conc0`.
+
+---
+
+## A missing concentration at the start {#a-missing-concentration-at-the-start}
+
+With the `conc.na` option at its default (`"drop"`), the `start_predose_conc0`, `start_predose`, `start_cmin`, and `start_conc0` methods treat a row at the start time with a missing concentration as no measurement, as they treat no row at all (≥ 0.13.0). Before, the missing row stopped the imputation and was then dropped, so the AUC was `NA` ("Requesting an AUC range starting (0) before the first measurement ..."). Now each result is the one for the data without that row:
+
+```{r}
+d_conc_na0 <- data.frame(
+  Subject = 1,
+  time = c(0, 0.25, 1, 2, 4, 8, 24),
+  conc = c(NA, 2, 6, 5, 4, 2, 0.5)
+)
+auclast_na0 <- function(method) {
+  res <- as.data.frame(pk.nca(PKNCAdata(
+    PKNCAconc(d_conc_na0, conc ~ time | Subject),
+    intervals = data.frame(start = 0, end = 24, auclast = TRUE, cstart = TRUE),
+    impute = method
+  )))
+  setNames(res$PPORRES, res$PPTESTCD)
+}
+sapply(c("start_predose_conc0", "start_cmin", "start_conc0"), auclast_na0)
+```
+
+`start_cmin` puts the interval minimum (0.5) at the start instead of 0. The row is dropped right before the first of these methods in a chain, so a user-defined method or `end_conc_drop` before it still receives the row. With a numeric `conc.na`, that number is the missing concentration and the row stays. A profile of urine or feces collections (any non-missing `volume`) keeps a missing start row, so the amount excreted stays missing.
+
+---
+
+## Values that follow their observation {#values-that-follow-their-observation}
+
+Several values are given per observation: the urine or feces `volume` and collection `duration`, `include_half.life`, `exclude_half.life`, and a per-observation `lloq`. Since PKNCA 0.13.0 each follows its observation when imputation adds or drops one. Before, they stayed in their original positions while the concentrations gained or lost one, so each applied to the wrong sample: `start_conc0` on a urine profile without a sample at the interval start shifted the volumes by one collection (with only a "longer object length" warning), and the half-life flags selected the observation before the intended one. An observation added by imputation counts as a collection of no volume, is neither included in nor excluded from the half-life, and has the profile's `lloq` when that is constant. Here a zero added at the start of a urine profile leaves the amount excreted at the sum of the three collections:
+
+```{r}
+d_urine_imp <- data.frame(
+  Subject  = 1,
+  time     = c(2, 4, 8),          # collection start (h); none at 0
+  duration = c(2, 4, 16),
+  conc     = c(100, 50, 25),
+  volume   = c(1, 2, 4)
+)
+o_nca_urine_imp <- pk.nca(PKNCAdata(
+  PKNCAconc(d_urine_imp, conc ~ time | Subject, volume = "volume", duration = "duration"),
+  intervals = data.frame(start = 0, end = 24, ae = TRUE, volpk = TRUE),
+  impute = "start_conc0"
+))
+as.data.frame(o_nca_urine_imp) |> select(PPTESTCD, PPORRES)
+sum(d_urine_imp$conc * d_urine_imp$volume)
+```
+
+An observation is identified by its time. A step that keeps the number of observations, and the position of each one whose time it kept, modifies them in place, so a user-defined method may change times that way. A step that both adds and drops observations cannot be told apart from one that moved an observation, so the observation at the new time is treated as added, and the warning `pknca_warning_impute_obs_values_dropped` says when a value of a dropped observation is lost; PKNCA's own methods never do both in one step. The same rule makes the Tobit half-life (`hl_method = "tobit"`) work with an imputation that adds a concentration, since the added observation gets the profile's `lloq`.
 
 ---
 
@@ -309,7 +394,7 @@ argument) and `interval_remove_impute()` edit chains in an interval table; see
 
 ## Per-interval imputation
 
-Different intervals in the same dataset can use different strategies. Add a
+Different intervals in the same dataset can use different strategies. Every parameter of the interval uses the interval's imputation, including the interval AUCs (`aucint.*`, `aumcint.*`, and their IV forms) since 0.13.0; see the [AUC chapter](auc-methods.qmd#partial-auc-aucint). Add a
 character column of methods to the intervals data frame, then pass the column
 name (as a string) to the `impute` argument of `PKNCAdata()`. The column may
 have any name (≥ 0.13.0); a column named `impute` is also found when the
@@ -363,7 +448,8 @@ The function name **must** follow the pattern `PKNCA_impute_method_<name>`.
 PKNCA prepends `PKNCA_impute_method_` to the string you supply and looks up
 that single function on the search path, so the convention is mandatory. A
 function of your own is found this way without being registered, so it works
-in imputation strings but is not listed by `pknca_impute_methods()`.
+in imputation strings but is not listed by `pknca_impute_methods()`. Its result
+reaches every parameter of the interval, the interval AUCs included (≥ 0.13.0).
 
 ### Required signature
 

@@ -52,7 +52,8 @@ add.interval.col(
   formula        = NULL,                # LaTeX expression, for documentation
   formula_note   = NULL,                # note on the formula; also the PPANMETH fallback
   tier           = "uncommon",          # "common" or "uncommon"
-  selection      = NULL                 # list(concept=, route=, dosing=, secondary=)
+  selection      = NULL,                # list(concept=, route=, dosing=, secondary=)
+  historical_names = NULL               # earlier names that still calculate, with a warning
 )
 ```
 
@@ -71,6 +72,7 @@ What each argument does, as of PKNCA 0.13.0:
 | `pptestcd_cdisc`, `pptest_cdisc` (≥ 0.13.0) | The codes used by `as.data.frame(out_format = "cdisc")`. Each is a single string, a list with one element `route` holding a named list by route (`list(route = list(extravascular = "CLF/FO", intravascular = "CLO"))`), or a list of exactly the elements `dense` and `sparse`; anything else is an error. |
 | `formula`, `formula_note` (≥ 0.13.0) | Documentation of the calculation. When the calculation function sets no `"method"` attribute, `formula_note` is reported in the `PPANMETH` column. |
 | `tier`, `selection` (≥ 0.13.0) | Classification used by automatic interval selection and reported by `pknca_parameter_table()`. A custom parameter is `"uncommon"` by default, so it is calculated only when requested by name. |
+| `historical_names` (≥ 0.13.0) | Earlier names of the parameter. Each is registered as an alias that calculates the same value under the old name, and a request for one warns (`pknca_warning_deprecated_parameter`); `pknca_parameter_renames()` lists them. A name may not be a parameter, an earlier name of another parameter, or given twice (`pknca_error_historical_name_conflict`). `NULL` keeps the earlier names the parameter already has. Registering your own parameter under a name that is an earlier name of a PKNCA parameter (for example `"cl.obs"`) replaces the alias for the session, with a `pknca_message_historical_name_replaced` message. |
 | `sparse` | Retired (≥ 0.13.0). `sparse = TRUE` is an error; an explicit `sparse = FALSE` is accepted and does nothing. Register a sparse-only parameter with `FUN = NA` and `FUN_sparse` instead. |
 
 ### Available `unit_type` values
@@ -81,7 +83,7 @@ What each argument does, as of PKNCA 0.13.0:
 
 ## The `formalsmap` argument
 
-Each `formalsmap` entry has the form `<your function's argument> = "<PKNCA data name>"` — the **names** of the list must be your function's formal arguments, and the **values** are the PKNCA data or parameter names that supply them. For example, PKNCA registers `mrt.obs` with `formalsmap = list(auc = "aucinf.obs", aumc = "aumcinf.obs")`: the computed `aucinf.obs` value is passed to the function's `auc` argument.
+Each `formalsmap` entry has the form `<your function's argument> = "<PKNCA data name>"` — the **names** of the list must be your function's formal arguments, and the **values** are the PKNCA data or parameter names that supply them. For example, PKNCA registers `mrt.inf.obs` with `formalsmap = list(auc = "aucinf.obs", aumc = "aumcinf.obs")`: the computed `aucinf.obs` value is passed to the function's `auc` argument.
 
 Values available in a `formalsmap` (the full list is in `?add.interval.col`):
 
@@ -90,7 +92,8 @@ Values available in a `formalsmap` (the full list is in `?add.interval.col`):
 | `"conc"`, `"time"` | Concentrations and times for the current interval (times start at 0 at the interval start) |
 | `"dose"`, `"time.dose"`, `"duration.dose"`, `"route"` | Dose amounts, times, durations, and route for the current interval |
 | `"volume"`, `"duration.conc"` | Sample volume and collection duration (urine and feces) |
-| `"start"`, `"end"` | Interval start and end times (`end` may be `Inf`) |
+| `"start"`, `"end"` | Interval start and end times on the original time scale (`end` may be `Inf`) |
+| `"time.start"`, `"time.end"` (≥ 0.13.0) | Interval start and end on the scale of `"time"`: 0 and the interval duration. Compare these, not `start` and `end`, with `time`, which starts at 0 at the interval start |
 | `"options"` | The `PKNCA.options()` in effect for the calculation |
 | `"conc.group"`, `"time.group"`, `"dose.group"`, ... | The same inputs for the whole group rather than the interval |
 | `"conc.sparse"`, `"time.sparse"`, `"subject"`, ... (≥ 0.13.0) | The pooled individual samples of sparse data (`NULL` for dense data) |
@@ -444,10 +447,21 @@ The vignette's [summary section](https://humanpred.github.io/pknca/articles/v80-
 - **`depends` controls evaluation order.** List all parameters your function reads. PKNCA resolves the dependency graph and ensures they are computed before your function is called.
 - **Functions must be in scope** when `pk.nca()` runs. Define them in the global environment or in a package loaded before calling `pk.nca()`.
 - **Keep `desc` to 40 characters or fewer** if the results may go into an SDTM submission; longer descriptions warn.
+- **Give the reason when you return `NA`.** A function that returns `NA` because of missing or unusable data should say why in an `exclude` attribute, as PKNCA's own functions do since 0.13.0; `pk.nca()` moves it into the `exclude` column, together with the reasons of the inputs, each reason once. A function that did not use one of its inputs for a result can name that argument in an `exclude_unused_args` attribute, so the exclusion reasons of that input are not added (see the vignette [Writing PKNCA Parameter Functions](https://humanpred.github.io/pknca/articles/v80-writing-parameter-functions.html)):
+
+  ```r
+  pk.calc.my.param <- function(conc, time) {
+    if (all(is.na(conc))) {
+      return(structure(NA_real_, exclude = "All concentrations are missing"))
+    }
+    max(conc, na.rm = TRUE) / 2
+  }
+  ```
+- **Ratios are made only for PKNCA's own parameters.** The `ratio.*` and `mr.*` parameters are registered when PKNCA is loaded, so a parameter registered with `add.interval.col()` afterwards does not get one (see the [Secondary Parameters chapter](secondary-parameters.qmd#ratios)).
 
 
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [add.interval.col()](https://humanpred.github.io/pknca/reference/add.interval.col.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [get.parameter.deps()](https://humanpred.github.io/pknca/reference/get.parameter.deps.html) · [pknca_ref()](https://humanpred.github.io/pknca/reference/pknca_ref.html) · [pknca_parameter_table()](https://humanpred.github.io/pknca/reference/pknca_parameter_table.html) · [pknca_concepts()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_concept()](https://humanpred.github.io/pknca/reference/pknca_concept.html) · [as.data.frame.PKNCAresults()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [interp.extrap.conc()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [pk.calc.auc.last()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [PKNCA.set.summary()](https://humanpred.github.io/pknca/reference/PKNCA.set.summary.html) · [geomean()](https://humanpred.github.io/pknca/reference/geomean.html) · [geocv()](https://humanpred.github.io/pknca/reference/geomean.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [add.interval.col()](https://humanpred.github.io/pknca/reference/add.interval.col.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [get.parameter.deps()](https://humanpred.github.io/pknca/reference/get.parameter.deps.html) · [pknca_ref()](https://humanpred.github.io/pknca/reference/pknca_ref.html) · [pknca_parameter_table()](https://humanpred.github.io/pknca/reference/pknca_parameter_table.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html) · [pknca_concepts()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_concept()](https://humanpred.github.io/pknca/reference/pknca_concept.html) · [as.data.frame.PKNCAresults()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [interp.extrap.conc()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [pk.calc.auc.last()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [PKNCA.set.summary()](https://humanpred.github.io/pknca/reference/PKNCA.set.summary.html) · [geomean()](https://humanpred.github.io/pknca/reference/geomean.html) · [geocv()](https://humanpred.github.io/pknca/reference/geomean.html)
 :::

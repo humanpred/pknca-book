@@ -183,6 +183,8 @@ lapply(head(cols, 5), function(x) x$depends)
 ```{r}
 # All dose-normalized parameters
 dn_params <- names(cols)[endsWith(names(cols), ".dn")]
+# Leave out the earlier names of renamed parameters (cav.dn)
+dn_params <- setdiff(dn_params, pknca_parameter_renames()$historical)
 cat("Dose-normalized parameters:\n")
 cat(paste(" -", dn_params), sep = "\n")
 ```
@@ -222,13 +224,13 @@ get.parameter.deps("half.life")
 For the opposite direction, `recursive = TRUE` (≥ 0.13.0) returns what a parameter is calculated from, following each dependency back to the raw inputs (such as `conc`, `time`, and `dose`) and the arguments of the calculation functions along the way, including the options they read:
 
 ```{r}
-get.parameter.deps("vss.obs", recursive = TRUE)
+get.parameter.deps("vss.inf.obs", recursive = TRUE)
 ```
 
 The registry entry lists only the direct dependencies:
 
 ```{r}
-get.interval.cols()[["vss.obs"]]$depends
+get.interval.cols()[["vss.inf.obs"]]$depends
 ```
 
 ---
@@ -330,5 +332,5 @@ Imputation methods themselves are described in the [imputation chapter](imputati
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [clean.conc.blq()](https://humanpred.github.io/pknca/reference/clean.conc.blq.html) · [clean.conc.na()](https://humanpred.github.io/pknca/reference/clean.conc.na.html) · [interp.extrap.conc()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [pk.calc.half.life()](https://humanpred.github.io/pknca/reference/pk.calc.half.life.html) · [pk.calc.auc.all()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [check.interval.specification()](https://humanpred.github.io/pknca/reference/check.interval.specification.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [setRoute()](https://humanpred.github.io/pknca/reference/setRoute.html) · [setDuration()](https://humanpred.github.io/pknca/reference/setDuration.html) · [get.parameter.deps()](https://humanpred.github.io/pknca/reference/get.parameter.deps.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [PKNCA.options.describe()](https://humanpred.github.io/pknca/reference/PKNCA.options.describe.html) · [PKNCA.choose.option()](https://humanpred.github.io/pknca/reference/PKNCA.choose.option.html) · [PKNCA_options_defaults()](https://humanpred.github.io/pknca/reference/PKNCA_options_defaults.html) · [pknca_routes()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_match_route()](https://humanpred.github.io/pknca/reference/pknca_match_route.html) · [pknca_difftime_to_unit()](https://humanpred.github.io/pknca/reference/pknca_difftime_to_unit.html) · [assert_conc_time()](https://humanpred.github.io/pknca/reference/assert_conc_time.html) · [assert_impute_method()](https://humanpred.github.io/pknca/reference/assert_impute_method.html) · [PKNCA_impute_fun_list()](https://humanpred.github.io/pknca/reference/PKNCA_impute_fun_list.html) · [assert_PKNCAconc()](https://humanpred.github.io/pknca/reference/assert_PKNCAdata.html)
+**pkgdown reference:** [clean.conc.blq()](https://humanpred.github.io/pknca/reference/clean.conc.blq.html) · [clean.conc.na()](https://humanpred.github.io/pknca/reference/clean.conc.na.html) · [interp.extrap.conc()](https://humanpred.github.io/pknca/reference/interp.extrap.conc.html) · [pk.calc.half.life()](https://humanpred.github.io/pknca/reference/pk.calc.half.life.html) · [pk.calc.auc.all()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [check.interval.specification()](https://humanpred.github.io/pknca/reference/check.interval.specification.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [setRoute()](https://humanpred.github.io/pknca/reference/setRoute.html) · [setDuration()](https://humanpred.github.io/pknca/reference/setDuration.html) · [get.parameter.deps()](https://humanpred.github.io/pknca/reference/get.parameter.deps.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [PKNCA.options.describe()](https://humanpred.github.io/pknca/reference/PKNCA.options.describe.html) · [PKNCA.choose.option()](https://humanpred.github.io/pknca/reference/PKNCA.choose.option.html) · [PKNCA_options_defaults()](https://humanpred.github.io/pknca/reference/PKNCA_options_defaults.html) · [pknca_routes()](https://humanpred.github.io/pknca/reference/pknca_concepts.html) · [pknca_match_route()](https://humanpred.github.io/pknca/reference/pknca_match_route.html) · [pknca_difftime_to_unit()](https://humanpred.github.io/pknca/reference/pknca_difftime_to_unit.html) · [assert_conc_time()](https://humanpred.github.io/pknca/reference/assert_conc_time.html) · [assert_impute_method()](https://humanpred.github.io/pknca/reference/assert_impute_method.html) · [PKNCA_impute_fun_list()](https://humanpred.github.io/pknca/reference/PKNCA_impute_fun_list.html) · [assert_PKNCAconc()](https://humanpred.github.io/pknca/reference/assert_PKNCAdata.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html)
 :::

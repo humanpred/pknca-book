@@ -21,12 +21,16 @@ PKNCA calls these **secondary parameters**. Starting with PKNCA 0.13.0 they are 
 - The **requesting interval** is the intervals row that asks for the parameter. The result is reported there, on that row's groups and times.
 - The **reference interval** is the row that supplies the value from the other profile.
 
-`pknca_parameter_table()` lists which parameters are secondary:
+`pknca_parameter_table()` lists which parameters are secondary. The ratios (`ratio.*`) and metabolite ratios (`mr.*`) are made by a rule from other parameters (≥ 0.13.0; see [Ratios](#ratios) below), so this listing leaves them out, along with the earlier names of renamed parameters:
 
 ```{r}
 d_params <- pknca_parameter_table()
 d_params |>
-  filter(secondary) |>
+  filter(
+    secondary,
+    !grepl("^(ratio|mr)[.]", parameter),
+    !parameter %in% pknca_parameter_renames()$historical
+  ) |>
   select(parameter, concept, sample_type, tier) |>
   knitr::kable(row.names = FALSE)
 ```
@@ -134,7 +138,7 @@ d_intervals_urine <- data.frame(
   end      = 24,
   ae       = TRUE,
   clr.last = TRUE,
-  clr.obs  = TRUE
+  clr.inf.obs  = TRUE
 )
 
 o_nca_auto <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_intervals_urine))
@@ -181,7 +185,7 @@ as.data.frame(o_nca_ambiguous) |>
   as.data.frame()
 ```
 
-The warning is the intended signal that the analysis needs to say which specimen is the reference; everything else (the AUCs and `ae`) was calculated.
+The warning is the intended signal that the analysis needs to say which specimen is the reference; everything else (the AUCs and `ae`) was calculated. When no group of a row has a reference, the parameter's base is still calculated (≥ 0.13.0), so a request alone on its row, such as `ratio.cmax` with nothing else requested, returns `NA` rows for the parameter, each with its reason, and rows for its base.
 
 ### Steering the choice with `group_ref`
 
@@ -248,8 +252,10 @@ Other behaviors to know:
 
 - `interval_add_secondary()` also accepts a `PKNCAdata` object and then returns the object with updated intervals. On a `PKNCAdata` object, `reference = NULL` (the default) writes out the same derivation that `pk.nca()` would make on its own (using the object's `group_ref` when it has one); anything the derivation cannot resolve is an error there rather than an `NA` result.
 - `target_groups` restricts which intervals request the parameter; by default every interval other than the reference requests it.
+- On automatically generated intervals, which have one row per subject, each interval takes the reference row of its own group (≥ 0.13.0), so a `reference` such as `data.frame(start = 0, end = 12)` no longer matches every subject's row at once.
 - An interval that already points at a different reference for the parameter is left alone with a `pknca_warning_secondary_ref_exists` warning, so the helper never silently re-points an analysis.
 - `ref_id` names the reference interval's `interval_id` instead of the generated one.
+- `ref_vary` names group columns in which the reference may differ from the requesting interval. In a crossover grouped by period, the IV reference of an oral profile in period 2 was given in period 1, so `interval_add_secondary(ref_vary = "period")` matches the reference on every other group column (the subject always among them) and finds it in whichever period has it. The declaration is stored in a `<parameter>_ref_vary` column of the intervals; `PKNCAdata(ref_vary = "period")` declares it once for every link, including the links `pk.nca()` derives. A reference found in more than one period (a replicate design) is the error `pknca_error_secondary_ref_vary_ambiguous`, resolved by naming the occasion in `reference`.
 
 ---
 
@@ -257,13 +263,13 @@ Other behaviors to know:
 
 Bioavailability is calculated with `pk.calc.f()`: $F = (\text{AUC}_\text{test}/\text{Dose}_\text{test}) / (\text{AUC}_\text{ref}/\text{Dose}_\text{ref})$. As a secondary parameter, the reference dose and AUC come from the reference interval and the test dose and AUC from the requesting interval.
 
-**Renamed in 0.13.0:** the `f` parameter is now `f.obs`; an interval specification requesting `f` is an error pointing at `f.obs`. `f.obs` takes the reference values (`dose1`, `auc1`) from the reference interval and calculates the test values in its own interval as `totdose` and `aucinf.obs`; `dose2` and `auc2` interval columns are ignored.
+**Renamed in 0.13.0:** the `f` parameter of PKNCA 0.12.1 is now `f.inf.obs`; an interval specification requesting `f` is an error pointing at `f.inf.obs`. (`f.obs`, `f.pred`, `f.int.obs`, and `f.int.pred`, names used during the development of 0.13.0, still work as deprecated earlier names; see `pknca_parameter_renames()`.) `f.inf.obs` takes the reference values (`dose1`, `auc1`) from the reference interval and calculates the test values in its own interval as `totdose` and `aucinf.obs`; `dose2` and `auc2` interval columns are ignored.
 
 The name of each bioavailability parameter says which AUC it is built on:
 
 ```{r}
-f_params <- c("f.obs", "f.pred", "f.last", "f.int.last", "f.int.all",
-              "f.int.obs", "f.int.pred")
+f_params <- c("f.inf.obs", "f.inf.pred", "f.last", "f.all", "f.int.last",
+              "f.int.all", "f.int.inf.obs", "f.int.inf.pred")
 data.frame(
   parameter   = f_params,
   `AUC basis` = vapply(f_params, function(x) get.interval.cols()[[x]]$formalsmap$auc2, ""),
@@ -273,7 +279,7 @@ data.frame(
   knitr::kable(row.names = FALSE)
 ```
 
-`f.obs`, `f.pred`, and `f.last` use the AUC extrapolated to infinity or the AUC to the last measurable concentration; the `f.int.*` variants use the interval AUCs (`aucint.*`), for example over a steady-state dosing interval.
+`f.inf.obs`, `f.inf.pred`, `f.last`, and `f.all` use the AUC extrapolated to infinity, the AUC to the last measurable concentration, or AUCall; the `f.int.*` variants use the interval AUCs (`aucint.*`), for example over a steady-state dosing interval.
 
 ### Absolute bioavailability: IV reference, oral test
 
@@ -305,7 +311,7 @@ d_intervals_ba <- data.frame(
   start      = 0,
   end        = Inf,
   aucinf.obs = TRUE,
-  f.obs      = c(FALSE, TRUE),
+  f.inf.obs      = c(FALSE, TRUE),
   f.last     = c(FALSE, TRUE)
 )
 
@@ -318,13 +324,13 @@ o_nca_ba <- pk.nca(o_data_ba)
 
 d_ba <- as.data.frame(o_nca_ba)
 d_ba |>
-  filter(PPTESTCD %in% c("totdose", "aucinf.obs", "auclast", "f.obs", "f.last")) |>
+  filter(PPTESTCD %in% c("totdose", "aucinf.obs", "auclast", "f.inf.obs", "f.last")) |>
   select(treatment, subject, PPTESTCD, PPORRES, treatment_ref) |>
   arrange(subject, treatment, PPTESTCD) |>
   as.data.frame()
 ```
 
-The `f.obs` result is the ratio of dose-normalized AUCinf,obs; for subject 1:
+The `f.inf.obs` result is the ratio of dose-normalized AUCinf,obs; for subject 1:
 
 ```{r}
 value_of <- function(param, trt, subj = 1) {
@@ -334,27 +340,34 @@ value_of <- function(param, trt, subj = 1) {
   (value_of("aucinf.obs", "IV") / value_of("totdose", "IV"))
 ```
 
-The reference for an absolute bioavailability is not derived from the route of administration; it was given here with `group_ref`. An `f.obs_ref` pointer or `interval_add_secondary()` work equally well. For relative bioavailability between two extravascular formulations, the reference is simply the other formulation's treatment value.
+The reference for an absolute bioavailability is not derived from the route of administration; it was given here with `group_ref`. An `f.inf.obs_ref` pointer or `interval_add_secondary()` work equally well. For relative bioavailability between two extravascular formulations, the reference is simply the other formulation's treatment value.
 
 ---
 
-## Ratios
+## Ratios {#ratios}
 
-The `ratio.*` parameters divide a parameter in the requesting interval by the same parameter in the reference interval, using `pk.calc.ratio()`:
+The `ratio.<base>` parameters divide a parameter in the requesting interval by the same parameter in the reference interval, using `pk.calc.ratio()`. Since PKNCA 0.13.0 they are made by a rule from their base parameter rather than registered one by one: every concentration, AUC, or amount that is calculated directly, is not dose-normalized, is not secondary, and is not an earlier name of another parameter has a ratio. AUMCs are not bases. `pknca_parameter_rules()` lists the rules and their bases (the same `r length(strsplit(pknca_parameter_rules()$bases[1], ", ")[[1]])` bases serve the metabolite ratios, `mr.<base>`, [below](#metabolite-to-parent-ratio)):
 
-| Parameter | Ratio of |
-|---|---|
-| `ratio.cmax` | `cmax` |
-| `ratio.auclast` | `auclast` |
-| `ratio.aucinf.obs` | `aucinf.obs` |
-| `ratio.aucinf.pred` | `aucinf.pred` |
-| `ratio.aucint.last` | `aucint.last` |
-| `ratio.aucint.all` | `aucint.all` |
+```{r}
+d_rules <- pknca_parameter_rules()
+d_rules$prefix
+strsplit(d_rules$bases[d_rules$prefix == "ratio"], ", ")[[1]]
+```
 
-`pk.calc.ratio()` can be called directly. It returns `NA` when the reference is missing or not above zero, because a ratio to a zero or negative reference is not interpretable:
+Every ratio is registered when PKNCA is loaded, so it can be requested by name like any other parameter, and it applies where its base does: `ratio.ceoi` is for an IV infusion, as `ceoi` is. A parameter registered with `add.interval.col()` after PKNCA is loaded does not get a ratio. A name of the form `ratio.<parameter>` that the rule does not make is an error (`pknca_error_parameter_rule_ineligible`) that says why:
+
+```{r}
+tryCatch(
+  PKNCAdata(o_conc, intervals = data.frame(start = 0, end = 24, ratio.aumclast = TRUE)),
+  error = function(e) conditionMessage(e)
+)
+```
+
+`pk.calc.ratio()` can be called directly. It returns `NA` when the reference is missing or not above zero, because a ratio to a zero or negative reference is not interpretable; for a single value, the reason is in the `exclude` attribute (≥ 0.13.0), and in `pk.nca()` results it is in the `exclude` column:
 
 ```{r}
 pk.calc.ratio(test = c(10, 10, 10), reference = c(20, 0, NA))
+pk.calc.ratio(test = 10, reference = 0)
 ```
 
 ### Accumulation ratio: first dose against steady state
@@ -400,9 +413,9 @@ d_md |>
 
 `ratio.auclast` on the 96 to 120 hour interval is the accumulation ratio of AUC over the dosing interval ($R_{ac}$), here `r round(d_md$PPORRES[d_md$PPTESTCD == "auclast" & d_md$subject == 1 & d_md$start == 96] / d_md$PPORRES[d_md$PPTESTCD == "auclast" & d_md$subject == 1 & d_md$start == 0], 3)` for subject 1 ($65.33 / 47.75$). The second call reused the `interval_id` that the first call gave the 0 to 24 hour interval. The [Superposition chapter](superposition.qmd) predicts steady state from single-dose data instead; `ratio.*` compares observed profiles.
 
-### Metabolite-to-parent ratio
+### Metabolite-to-parent ratio {#metabolite-to-parent-ratio}
 
-Nothing in a dataset says which analyte is the parent, so a metabolite ratio needs `group_ref` (or a pointer):
+The metabolite ratios `mr.<base>` (≥ 0.13.0) divide a parameter of a metabolite by the same parameter of its parent in the same interval. They have the same bases as `ratio.*`; their concept is `"metabolite_ratio"`, their `PPTESTCD` is their name, and `summary()` gives their geometric mean and geometric CV. Nothing in a dataset says which analyte is the parent, so a metabolite ratio needs `group_ref` (or a `mr.<base>_ref` pointer); without either, requesting one is the error `pknca_error_mr_needs_parent`.
 
 ```{r}
 d_conc_met <- data.frame(
@@ -415,13 +428,13 @@ d_conc_met <- data.frame(
 d_dose_met <- data.frame(subject = 1, time = 0, dose = 100)
 
 d_intervals_met <- data.frame(
-  Analyte          = c("parent", "metabolite"),
-  start            = 0,
-  end              = Inf,
-  cmax             = TRUE,
-  aucinf.obs       = TRUE,
-  ratio.cmax       = c(FALSE, TRUE),
-  ratio.aucinf.obs = c(FALSE, TRUE)
+  Analyte       = c("parent", "metabolite"),
+  start         = 0,
+  end           = Inf,
+  cmax          = TRUE,
+  aucinf.obs    = TRUE,
+  mr.cmax       = c(FALSE, TRUE),
+  mr.aucinf.obs = c(FALSE, TRUE)
 )
 
 o_data_met <- PKNCAdata(
@@ -436,7 +449,58 @@ as.data.frame(pk.nca(o_data_met), filter_requested = TRUE) |>
   as.data.frame()
 ```
 
-The ratio is of the reported concentration units; a molar (molecular-weight-adjusted) metabolite ratio is not yet available.
+The intervals do not need the analyte column. A secondary parameter whose reference is found automatically is judged group by group within an intervals row (≥ 0.13.0), so one row covering every analyte gives each metabolite its ratio to the parent, and the parent's own result is `NA` with the reason that it is the reference itself:
+
+```{r}
+o_nca_met_one_row <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc_met, conc ~ time | Analyte + subject),
+  PKNCAdose(d_dose_met, dose ~ time | subject),
+  intervals = data.frame(start = 0, end = Inf, cmax = TRUE, mr.cmax = TRUE),
+  group_ref = data.frame(Analyte = "parent")
+))
+
+as.data.frame(o_nca_met_one_row, filter_requested = TRUE) |>
+  select(Analyte, PPTESTCD, PPORRES, exclude) |>
+  as.data.frame()
+```
+
+The same group-by-group rule means that the groups of one row may have different references, and that a reference is always the subject's own profile: a subject without the reference profile gets `NA` with the reason "No reference profile is available ... (a reference is the subject's own profile)" rather than another subject's value.
+
+#### A molar metabolite ratio
+
+A metabolite ratio between two masses is in `"g/g"`, and between two amounts of substance in `"mol/mol"`. The ratio of the amounts of substance needs the molecular weight of each analyte, which a units table per analyte supplies: one `pknca_units_table()` for each analyte, converting its ng/mL to nmol/L with its own factor (1 ng/mL is 1000/MW nmol/L), with the analyte column added and the tables bound together. Here the parent is 325.8 g/mol and the metabolite 341.8 g/mol:
+
+```{r}
+units_for_analyte <- function(analyte, mw) {
+  cbind(
+    Analyte = analyte,
+    pknca_units_table(
+      concu = "ng/mL", timeu = "hr",
+      conversions = data.frame(
+        PPORRESU = c("ng/mL", "hr*ng/mL"),
+        PPSTRESU = c("nmol/L", "hr*nmol/L"),
+        conversion_factor = 1000 / mw
+      )
+    )
+  )
+}
+
+o_nca_molar <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc_met, conc ~ time | Analyte + subject),
+  PKNCAdose(d_dose_met, dose ~ time | subject),
+  intervals = d_intervals_met,
+  group_ref = data.frame(Analyte = "parent"),
+  units = rbind(units_for_analyte("parent", 325.8),
+                units_for_analyte("metabolite", 341.8))
+))
+
+as.data.frame(o_nca_molar, filter_requested = TRUE) |>
+  filter(Analyte == "metabolite") |>
+  select(PPTESTCD, PPORRES, PPORRESU, PPSTRES, PPSTRESU) |>
+  as.data.frame()
+```
+
+`PPORRES` of `mr.cmax` is the ratio of the concentrations in ng/mL (`"g/g"`), and `PPSTRES` is the ratio in nmol/L, which is the mass ratio times 325.8/341.8 (`"mol/mol"`). The table converts each parameter it names, so a table that converts only the concentration gives a molar `mr.cmax` and a mass `mr.aucinf.obs`. The kind of amount is read from what the unit measures: a mass (`"ng/mL"`, `"hr*ng/mL"`) or an amount of substance (`"nmol/L"`, `"nM"`). A metabolite ratio of anything else, such as an activity (`"IU/mL"`), stays a `"fraction"`. A metabolite ratio between a mass and an amount of substance is an error (`pknca_error_mr_units_mixed`), as is one between analytes the table does not both describe (`pknca_error_units_secondary_missing`).
 
 ### Food effect: fed against fasted
 
@@ -485,7 +549,7 @@ Food delays and lowers the peak (`ratio.cmax` about 0.8) without changing total 
 
 ## Exclusions cross the link
 
-An exclusion on a value that feeds a secondary parameter reaches the result. Below, the plasma profile has too few points after Tmax for a half-life, so `aucinf.obs` (which extrapolates with it) is excluded, and the `clr.obs` built on that AUC inherits the reason instead of becoming a number:
+An exclusion on a value that feeds a secondary parameter reaches the result. Below, the plasma profile has too few points after Tmax for a half-life, so `aucinf.obs` (which extrapolates with it) is excluded, and the `clr.inf.obs` built on that AUC inherits the reason instead of becoming a number:
 
 ```{r}
 d_conc_x <- data.frame(
@@ -502,20 +566,20 @@ d_intervals_x <- data.frame(
   interval_id = c("plasma_0_6", NA),
   aucinf.obs  = c(TRUE, FALSE),
   ae          = c(FALSE, TRUE),
-  clr.obs     = c(FALSE, TRUE),
-  clr.obs_ref = c(NA, "plasma_0_6")
+  clr.inf.obs     = c(FALSE, TRUE),
+  clr.inf.obs_ref = c(NA, "plasma_0_6")
 )
 
 as.data.frame(pk.nca(PKNCAdata(
   PKNCAconc(d_conc_x, conc ~ time | PCSPEC + subject, volume = "vol"),
   intervals = d_intervals_x
 ))) |>
-  filter(PPTESTCD %in% c("half.life", "aucinf.obs", "ae", "clr.obs")) |>
+  filter(PPTESTCD %in% c("half.life", "aucinf.obs", "ae", "clr.inf.obs")) |>
   select(PCSPEC, PPTESTCD, PPORRES, exclude) |>
   as.data.frame()
 ```
 
-The warning comes from the half-life calculation on the plasma profile (two points after Tmax, fewer than `min.hl.points = 3`) and is the point of the example. The same reason appears in the `exclude` column of `half.life`, `aucinf.obs`, and the urine row's `clr.obs`.
+The warning comes from the half-life calculation on the plasma profile (two points after Tmax, fewer than `min.hl.points = 3`) and is the point of the example. The same reason appears in the `exclude` column of `half.life`, `aucinf.obs`, and the urine row's `clr.inf.obs`.
 
 This is what post hoc division of a results table does not do: an excluded input cannot quietly become a reported clearance. Exclusions applied afterwards with `exclude()` or the `exclude_nca_*()` functions work on a finished result and do not propagate along a link.
 
@@ -572,7 +636,9 @@ pk.nca(PKNCAdata(o_conc_u, intervals = d_intervals_linked |> select(-fe),
   as.data.frame()
 ```
 
-When the two sides of a ratio are convertible into each other (a `ratio.*` between analytes reported in ng/mL and mg/L), the quotient is also standardized to a `PPSTRESU` of `"fraction"` in `PPSTRES`. When they are not (a bioavailability between a dose in mg and a dose in mg/kg), the composite units stand. Nothing is set to `NA` for unit reasons.
+When the two sides of a ratio are convertible into each other (a `ratio.*` between analytes reported in µg/mL and ng/mL), `PPORRESU` is the quotient of the two units, such as `"(ug/mL)/(ng/mL)"`, and the quotient is also standardized to a `PPSTRESU` of `"fraction"` (`"g/g"` or `"mol/mol"` for a metabolite ratio) in `PPSTRES`. When they are not (a bioavailability between a dose in mg and a dose in mg/kg), the composite units stand. Nothing is set to `NA` for unit reasons.
+
+The standardized value of a secondary parameter (`PPSTRES`) is the quotient of its two sides' standardized values, each converted with its own group's conversion (≥ 0.13.0). A units table given to `PKNCAdata()` may have group columns (one table per analyte or per sample type, bound together, as in the [molar metabolite ratio](#a-molar-metabolite-ratio) above); it is stored as it was given, and the rows for each pair of groups are built from it when `pk.nca()` reports the results. A conversion on the parameter's own row of such a table (a renal clearance to `"L/hr"`) is applied to the composed units.
 
 ---
 
@@ -595,10 +661,9 @@ summary(o_nca_md)
 These are documented as not yet supported in PKNCA 0.13.0:
 
 - Sparse concentration data (`PKNCAconc(sparse = TRUE)`) with any secondary parameter requested is an error.
-- The reference for absolute bioavailability is not derived from the route of administration; give it with `group_ref`, an `f.obs_ref` pointer, or `interval_add_secondary()`.
-- The CDISC `PPTESTCD` of a ratio does not depend on what the ratio compares (accumulation against metabolite ratio).
+- The reference for absolute bioavailability is not derived from the route of administration; give it with `group_ref`, an `f.inf.obs_ref` pointer, or `interval_add_secondary()`.
+- The CDISC `PPTESTCD` of a `ratio.*` parameter does not depend on what the ratio compares (accumulation against food effect). The six ratios that have a code (`ratio.cmax`, `ratio.auclast`, `ratio.aucinf.obs`, `ratio.aucinf.pred`, `ratio.aucint.last`, and `ratio.aucint.all`) keep it; the other ratios and the metabolite ratios use their name as `PPTESTCD` until a controlled-terminology code is confirmed, so most are longer than the 8 characters SDTM allows.
 - `exclude()` and the `exclude_nca_*()` functions do not propagate across a link (see above).
-- Molecular-weight adjustment of a metabolite ratio is not available.
 
 ---
 
@@ -609,5 +674,5 @@ A custom parameter becomes secondary when its `formalsmap` in `add.interval.col(
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [interval_add_secondary()](https://humanpred.github.io/pknca/reference/interval_add_secondary.html) · [pknca_parameter_table()](https://humanpred.github.io/pknca/reference/pknca_parameter_table.html) · [pk.calc.f()](https://humanpred.github.io/pknca/reference/pk.calc.f.html) · [pk.calc.clr()](https://humanpred.github.io/pknca/reference/pk.calc.clr.html) · [pk.calc.ratio()](https://humanpred.github.io/pknca/reference/pk.calc.ratio.html) · [pknca_ref()](https://humanpred.github.io/pknca/reference/pknca_ref.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [interval_add_secondary()](https://humanpred.github.io/pknca/reference/interval_add_secondary.html) · [pknca_parameter_table()](https://humanpred.github.io/pknca/reference/pknca_parameter_table.html) · [pk.calc.f()](https://humanpred.github.io/pknca/reference/pk.calc.f.html) · [pk.calc.clr()](https://humanpred.github.io/pknca/reference/pk.calc.clr.html) · [pk.calc.ratio()](https://humanpred.github.io/pknca/reference/pk.calc.ratio.html) · [pknca_parameter_rules()](https://humanpred.github.io/pknca/reference/pknca_parameter_rules.html) · [pknca_units_table()](https://humanpred.github.io/pknca/reference/pknca_units_table.html) · [pknca_ref()](https://humanpred.github.io/pknca/reference/pknca_ref.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html)
 :::

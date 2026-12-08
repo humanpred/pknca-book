@@ -74,9 +74,18 @@ o_dose <- PKNCAdose(d_dose, Dose ~ Time | Subject, route = "extravascular")
 print(o_dose)
 ```
 
+A negative dose amount is an error (`pknca_error_dose_negative`, ≥ 0.13.0), in `PKNCAdose()` and again in `pk.nca()` for a dose made negative later, for example by `mutate()`. A zero or missing dose is allowed, and a dose row excluded with `exclude` is not checked:
+
+```{r}
+tryCatch(
+  PKNCAdose(data.frame(Subject = "1", Time = 0, Dose = -5), Dose ~ Time | Subject),
+  error = function(e) conditionMessage(e)
+)
+```
+
 ### Step 4 — PKNCAdata
 
-`PKNCAdata` combines concentration and dose objects. If you don't specify `intervals`, PKNCA generates them from the dose times. It finds each group's dosing regimen and, for each interval it places, asks `pknca_interval_table()` for the parameters and the imputation that suit that interval's context (≥ 0.13.0). A single dose, as here, gets one interval from the dose to infinity that requests `auclast`, `cmax`, `tmax`, `tlag`, `count_conc`, `half.life`, `aucinf.obs`, `aucpext.obs`, and `cl.obs`. Its `impute` column holds `start_predose_conc0`: a concentration measured at the dose time is kept, a predose concentration is carried forward to the dose time when there is none, and 0 is imputed when there is neither (see the [Concentration Imputation chapter](imputation.qmd)). Multiple-dose data get one row per sampled dosing interval instead (typically the first one and the last one), built on the `aucint.*` family with `start_cmin` or `start_predose` imputation; [Automatic Intervals and Dosing Regimens](auto-intervals.qmd) explains how the regimen is detected and which intervals each design gets.
+`PKNCAdata` combines concentration and dose objects. If you don't specify `intervals`, PKNCA generates them from the dose times. It finds each group's dosing regimen and, for each interval it places, asks `pknca_interval_table()` for the parameters and the imputation that suit that interval's context (≥ 0.13.0). A single dose, as here, gets one interval from the dose to infinity that requests `auclast`, `cmax`, `tmax`, `tlag`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`. Its `impute` column holds `start_predose_conc0`: a concentration measured at the dose time is kept, a predose concentration is carried forward to the dose time when there is none, and 0 is imputed when there is neither (see the [Concentration Imputation chapter](imputation.qmd)). Multiple-dose data get one row per sampled dosing interval instead (typically the first one and the last one), built on the `aucint.*` family with `start_cmin` or `start_predose` imputation; [Automatic Intervals and Dosing Regimens](auto-intervals.qmd) explains how the regimen is detected and which intervals each design gets.
 
 ```{r}
 o_data <- PKNCAdata(o_conc, o_dose)
@@ -114,6 +123,24 @@ as.data.frame(o_nca) |> head(20)
 # Summary table (geometric mean and geometric CV% by default for most parameters)
 summary(o_nca)
 ```
+
+### Unbound concentrations
+
+`PKNCAconc(frac_unbound = )` (≥ 0.13.0) takes the fraction unbound as a value or the name of a column, greater than 0 and at most 1, with `NA` where it does not apply (for example, urine). `pk.nca()` then calculates every parameter on the total concentration and on the unbound concentration (the concentration times `frac_unbound`), and the results gain a first grouping column, `frac_unbound`, with the values `"total concentration"` and `"unbound concentration"`:
+
+```{r}
+o_nca_fu <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc |> filter(Subject %in% c("1", "2")), conc ~ Time | Subject,
+            frac_unbound = 0.6),
+  PKNCAdose(d_dose |> filter(Subject %in% c("1", "2")), Dose ~ Time | Subject),
+  intervals = data.frame(start = 0, end = Inf, cmax = TRUE, auclast = TRUE)
+))
+as.data.frame(o_nca_fu) |>
+  select(frac_unbound, Subject, PPTESTCD, PPORRES) |>
+  arrange(frac_unbound, Subject, PPTESTCD)
+```
+
+Within an interval, the values of a group must be all `NA` or all non-missing. Rows with `NA` are not used for unbound results, so parameters such as an unbound renal clearance are not calculated for them. It works for dense and sparse data. In CDISC output (`out_format = "cdisc"`) unbound results have `PPCAT` "UNBOUND CONCENTRATION" and a `UNB.` prefix in `PPGRPID`, a mapping that PKNCA describes as a proposal pending review.
 
 ---
 

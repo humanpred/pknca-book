@@ -129,7 +129,7 @@ as.data.frame(o_nca_aucint, out_format = "cdisc", filter_requested = TRUE) |>
   select(pknca_parameter, PPTESTCD, PPORRES, PPANMETH)
 ```
 
-Route-dependent parameters resolve to the code for the route recorded in the dose data: `cl.obs` is `CLFO` ("Total CL Obs by F") after an extravascular dose and `CLO` ("Total CL Obs") after an intravascular one. The same applies to the volume and MRT parameters.
+Route-dependent parameters resolve to the code for the route recorded in the dose data: `cl.inf.obs` is `CLFO` ("Total CL Obs by F") after an extravascular dose and `CLO` ("Total CL Obs") after an intravascular one. The same applies to the volume and MRT parameters.
 
 `pknca_cdisc_codes()` (≥ 0.13.0) lists every registered code, one row per route or dense/sparse variant, generated from the parameter registry at call time (so it includes parameters registered by other packages):
 
@@ -137,10 +137,18 @@ Route-dependent parameters resolve to the code for the route recorded in the dos
 d_codes <- pknca_cdisc_codes()
 nrow(d_codes)
 d_codes |>
-  filter(parameter %in% c("auclast", "aucint.last", "aucint.inf.obs", "cl.obs", "count_conc"))
+  filter(parameter %in% c("auclast", "aucint.last", "aucint.inf.obs", "cl.inf.obs", "count.conc"))
 ```
 
-The `in_ct` column says whether each code is a term of the CDISC PKPARMCD codelist. It is checked against the cdiscdata package (a suggested dependency, ≥ 0.2.0); when cdiscdata is not installed, `in_ct` is `NA` for every row, with a message. Every `"common"` tier parameter has a real PKPARMCD code except `count_conc`, `sparse_auc_se`, and `cl.int.inf.obs`, which have no CDISC PP code; a parameter with no CDISC equivalent keeps a sponsor-defined code.
+The `in_ct` column says whether each code is a term of the CDISC PKPARMCD codelist. It is checked against the cdiscdata package (a suggested dependency, ≥ 0.2.0); when cdiscdata is not installed, `in_ct` is `NA` for every row, with a message. A parameter with no CDISC equivalent has a sponsor-defined code. Among the `"common"` tier parameters, those are the ones whose `in_ct` is not `TRUE`:
+
+```{r cdisc-codes-sponsor}
+d_codes |>
+  filter(tier == "common", !in_ct %in% TRUE) |>
+  select(parameter, pptestcd_cdisc, pptest_cdisc, in_ct)
+```
+
+`count.conc` and `cl.int.inf.obs` have no CDISC PP parameter code, so they carry the sponsor-defined codes `CNTCONC` and `CLIO`; every other `"common"` tier parameter has a real PKPARMCD code.
 
 ### The method column (`PPANMETH`)
 

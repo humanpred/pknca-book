@@ -65,13 +65,13 @@ d_slow$conc <- signif(pk_conc(d_slow$time) * exp(rnorm(nrow(d_slow), sd = 0.3)),
 
 o_conc <- PKNCAconc(d_slow, conc ~ time | animal, sparse = TRUE)
 o_dose <- PKNCAdose(data.frame(dose = 100, time = 0), dose ~ time)
-d_intervals <- data.frame(start = 0, end = Inf, aucinf.obs = TRUE, aumcinf.obs = TRUE, aucpext.obs = TRUE)
+d_intervals <- data.frame(start = 0, end = Inf, aucinf.obs = TRUE, aumcinf.obs = TRUE, aucpext.inf.obs = TRUE)
 
 o_nca_delta <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_intervals, impute = "start_conc0"))
 summary(o_nca_delta)
 ```
 
-As described in [Sparse PK Sampling](sparse.qmd#the-sparse-workflow), the message says that the sparse estimators use the linear trapezoidal rule whatever the `auc.method` option. The standard errors and degrees of freedom are reported as `aucinf.obs_se`, `aucinf.obs_df`, `aumcinf.obs_se`, and `aumcinf.obs_df`, and the summary shows each estimate with its standard error in brackets. `aucpext.obs` and the other parameters without a sparse estimator are calculated from the mean profile.
+As described in [Sparse PK Sampling](sparse.qmd#the-sparse-workflow), the message says that the sparse estimators use the linear trapezoidal rule whatever the `auc.method` option. The standard errors and degrees of freedom are reported as `aucinf.obs_se`, `aucinf.obs_df`, `aumcinf.obs_se`, and `aumcinf.obs_df`, and the summary shows each estimate with its standard error in brackets. `aucpext.inf.obs` and the other parameters without a sparse estimator are calculated from the mean profile.
 
 ### Delta method or Yuan
 
@@ -88,7 +88,7 @@ d_compare <- bind_rows(
   yuan = as.data.frame(o_nca_yuan),
   .id = "method"
 ) |>
-  filter(PPTESTCD %in% c("aucpext.obs", "aucinf.obs", "aucinf.obs_se", "aucinf.obs_df",
+  filter(PPTESTCD %in% c("aucpext.inf.obs", "aucinf.obs", "aucinf.obs_se", "aucinf.obs_df",
                          "aumcinf.obs", "aumcinf.obs_se", "aumcinf.obs_df")) |>
   select(method, PPTESTCD, PPORRES) |>
   pivot_wider(names_from = method, values_from = PPORRES)
@@ -101,7 +101,7 @@ compare_value <- function(parameter, method) {
 }
 ```
 
-The point estimates are the same; only the standard errors and degrees of freedom differ. With `r round(compare_value("aucpext.obs", "delta"), 1)`% of the AUC extrapolated, the delta-method standard error of the AUC to infinity (`r compare_value("aucinf.obs_se", "delta")`) is larger than Yuan's (`r compare_value("aucinf.obs_se", "yuan")`), and for the AUMC, whose extrapolation depends on 1/λz², the difference is larger still (`r compare_value("aumcinf.obs_se", "delta")` against `r compare_value("aumcinf.obs_se", "yuan")`). When little of the AUC is extrapolated, the two are close.
+The point estimates are the same; only the standard errors and degrees of freedom differ. With `r round(compare_value("aucpext.inf.obs", "delta"), 1)`% of the AUC extrapolated, the delta-method standard error of the AUC to infinity (`r compare_value("aucinf.obs_se", "delta")`) is larger than Yuan's (`r compare_value("aucinf.obs_se", "yuan")`), and for the AUMC, whose extrapolation depends on 1/λz², the difference is larger still (`r compare_value("aumcinf.obs_se", "delta")` against `r compare_value("aumcinf.obs_se", "yuan")`). When little of the AUC is extrapolated, the two are close.
 
 The method is recorded in the `PPANMETH` column:
 
@@ -146,13 +146,13 @@ o_dose_iv <- PKNCAdose(data.frame(dose = 100, time = 0), dose ~ time, route = "i
 o_nca_iv <- pk.nca(PKNCAdata(
   o_conc_iv, o_dose_iv,
   intervals = data.frame(start = 0, end = Inf, c0 = TRUE, aucivlast = TRUE,
-                         aucivinf.obs = TRUE, aumcivinf.obs = TRUE, cl.iv.obs = TRUE,
-                         mrt.iv.obs = TRUE, vss.iv.obs = TRUE)
+                         aucivinf.obs = TRUE, aumcivinf.obs = TRUE, cl.iv.inf.obs = TRUE,
+                         mrt.iv.inf.obs = TRUE, vss.iv.inf.obs = TRUE)
 ))
 summary(o_nca_iv)
 ```
 
-The warnings are expected: `aucivlast`, `aucivinf.obs`, and `aumcivinf.obs` are registered as depending on `auclast`, `aucinf.obs`, and `aumcinf.obs`, which are calculated without C0 and so cannot start at time 0 when there is no concentration there. The IV parameters, and `cl.iv.obs` (the dose divided by `aucivinf.obs`), are calculated. `mrt.iv.obs` and `vss.iv.obs` are calculated from `aucinf.obs` and `aumcinf.obs`, so they are `NA` for these data.
+The warnings are expected: `aucivlast`, `aucivinf.obs`, and `aumcivinf.obs` are registered as depending on `auclast`, `aucinf.obs`, and `aumcinf.obs`, which are calculated without C0 and so cannot start at time 0 when there is no concentration there. The IV parameters, and `cl.iv.inf.obs` (the dose divided by `aucivinf.obs`), are calculated. `mrt.iv.inf.obs` and `vss.iv.inf.obs` are calculated from `aucinf.obs` and `aumcinf.obs`, so they are `NA` for these data.
 
 The other IV parameters (`aucivint.*`, `aucivinf.pred`, and their AUMC equivalents) are calculated from the mean profile, without a standard error. For IV bolus dosing in general, see [Intravascular Dosing](intravascular.qmd).
 
@@ -170,6 +170,7 @@ The vignette's simulation study (one- and two-compartment models, oral and IV bo
 - **The bootstrap gives intervals for any parameter, but they are too narrow with few animals per timepoint.** With three or four animals per timepoint, prefer the analytical standard errors for the AUCs, and use `sparse_bootstrap()` for parameters and comparisons that have none, such as Cmax and ratios between groups. With about 20 or more animals per timepoint, the bootstrap standard error was accurate and its intervals matched the delta method's.
 - **With many animals, the bias of the sparse estimate dominates.** BLQ samples counted as zero in the late means, and the extrapolation of a mean of animals with different elimination rates, biased the AUC to infinity low whatever the number of animals and whichever half-life was used, so with many animals every confidence interval missed the truth more often than its nominal level.
 - **Geometric-mean profiles were evaluated and not adopted.** They were similarly accurate and as precise or modestly more precise, but they estimate a different quantity (the typical animal rather than the population mean curve), need a rule for BLQ samples that drives their results, and fall outside the variance methods for sparse AUCs, which are for arithmetic means.
+- **The bias does not go away with more animals.** The vignette also shows what the sparse half-life and AUC to infinity converge to with infinitely many animals, with sampling to 24, 48, and 72 hours: the half-life of the mean profile lengthens with the sampling duration, and the bias of the AUC to infinity splits into that of the linear trapezoidal AUC to the last time, of the mean there, and of the extrapolation. BLQ samples counted as zero lower the last mean and steepen the fitted slope, which accounts for most of the bias they add. The vignette also compares PKNCA's intervals with the asymptotic and bootstrap-t intervals of Wolfsegger and Jaki (2005) and of the PK package, and with the treatments of BLQ samples of Barnett et al. (2021), on the same simulated data.
 - **The Tobit half-life was evaluated with BLQ samples and not adopted for the sparse AUC.** The Tobit fit of the mean profile gave nearly the same AUC to infinity as the log-linear fit and has no delta-method standard error. A (mixed-effects) Tobit fit of the individual samples was slightly less biased and more precise, but adding its variance to Yuan's covered less well than the delta method with slow elimination, and neither Tobit fit removed the bias that BLQ samples cause.
 
 ### Bootstrap and the delta method on the same data
@@ -200,6 +201,8 @@ With 4 animals per timepoint, resampling understates the variance of each mean b
 ## References
 
 Bailer AJ. Testing for the equality of area under the curves when using destructive measurement techniques. *J Pharmacokinet Biopharm*. 1988;16(3):303-309.
+
+Barnett HY, Geys H, Jacobs T, Jaki T. Methods for non-compartmental pharmacokinetic analysis with observations below the limit of quantification. *Stat Biopharm Res*. 2021;13(1):59-70.
 
 Holder DJ. Comments on Nedelman and Jia's extension of Satterthwaite's approximation applied to pharmacokinetics. *J Biopharm Stat*. 2001;11(1-2):75-79.
 

@@ -176,7 +176,7 @@ u <- pknca_units_table(concu = "mg/L", timeu = "h",
 nrow(u)
 
 # Sample rows
-u[u$PPTESTCD %in% c("cmax", "auclast", "tmax", "cl.obs", "vz.obs"), ]
+u[u$PPTESTCD %in% c("cmax", "auclast", "tmax", "cl.inf.obs", "vz.inf.obs"), ]
 ```
 
 ---
@@ -253,6 +253,28 @@ as.data.frame(res_pref) |>
 
 `PPORRES`/`PPORRESU` hold the original value and unit; `PPSTRES`/`PPSTRESU`
 hold the converted value and unit.
+
+`"mcg"` is accepted as a unit (≥ 0.13.0), an alias of `"ug"`, so units such as
+`"mcg/mL"` convert to preferred units:
+
+```{r}
+u_mcg <- pknca_units_table(
+  concu = "mcg/mL", timeu = "min", doseu = "mg", amountu = "mg",
+  concu_pref = "ng/mL", timeu_pref = "hr"
+)
+u_mcg[u_mcg$PPTESTCD %in% c("cmax", "auclast", "tmax"), ]
+```
+
+Loading PKNCA adds `"mcg"` (like `"fraction"`) to the `units` package with
+`units::install_unit()`, which changes the udunits database of the whole R
+session, so `"mcg"` is then available to every package that uses `units`.
+
+With unit columns whose units differ between groups, preferred units no longer
+stop `PKNCAdata()` when some groups are already in the preferred units
+(≥ 0.13.0): those groups report their own units with a conversion factor of 1,
+and the others are converted. Results are also matched to the units table by
+group value, so integer, numeric, date, and factor group columns work, and a
+factor group column stays a factor in the results.
 
 ---
 
@@ -365,7 +387,7 @@ With date-time (`POSIXct`) concentration and dose times, the analysis unit is `t
 
 A secondary parameter, such as a renal clearance or a metabolite ratio, is calculated from values of two different profiles, and its unit is composed from the units of the values it was actually calculated from. A renal clearance dividing a urine amount in `mg` by a plasma AUC in `hr*ng/mL` is reported in `mg/(hr*ng/mL)`, not in units built from the urine group alone. The composition happens in the units table, which gains `<group column>_ref` columns and one row per pair of groups, and results gain the same columns naming the group each secondary value took its reference from.
 
-No value is converted or made `NA` for unit reasons. Where the two sides of a quotient are convertible (a `ratio.*` of two analytes reported in `ng/mL` and `mg/L`), the raw quotient is standardized through `PPSTRES` to a `PPSTRESU` of `"fraction"`; where they are not (a bioavailability between a dose in `mg` and a dose in `mg/kg`), the composite units stand. An analysis with such a quotient therefore gains `PPSTRES` and `PPSTRESU` columns, which equal `PPORRES` and `PPORRESU` for every other parameter. Worked examples are in the [Secondary Parameters chapter](secondary-parameters.qmd).
+No value is made `NA` for unit reasons. The standardized value (`PPSTRES`) of a secondary parameter is the quotient of its two sides' standardized values, each converted with its own group's conversion, so a units table per group (one table per analyte, bound together) can, for example, convert each analyte to moles and give a molar metabolite ratio (≥ 0.13.0). A metabolite ratio (`mr.*`) is in `"g/g"` between two masses and `"mol/mol"` between two amounts of substance. Where the two sides of a quotient are convertible (a `ratio.*` of two analytes reported in `ng/mL` and `mg/L`), the raw quotient is standardized through `PPSTRES` to a `PPSTRESU` of `"fraction"`; where they are not (a bioavailability between a dose in `mg` and a dose in `mg/kg`), the composite units stand. An analysis with such a quotient therefore gains `PPSTRES` and `PPSTRESU` columns, which equal `PPORRES` and `PPORRESU` for every other parameter. Worked examples are in the [Secondary Parameters chapter](secondary-parameters.qmd).
 
 ---
 

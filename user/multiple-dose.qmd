@@ -75,7 +75,7 @@ ggplot(d_conc_ss, aes(x = time, y = conc, group = Subject, colour = Subject)) +
 
 ## Basic steady-state NCA
 
-For a single dosing interval, set `end = tau`. Parameters like `cav`, `ctrough`, `ptr`, `deg.fluc`, and `swing` all require a finite interval end.
+For a single dosing interval, set `end = tau`. Parameters like `cav.last`, `ctrough`, `ptr`, `deg.fluc`, and `swing` all require a finite interval end.
 
 ```{r}
 o_conc_ss <- PKNCAconc(d_conc_ss, conc ~ time | Subject)
@@ -89,7 +89,7 @@ ss_intervals <- data.frame(
   tmax     = TRUE,
   ctrough  = TRUE,
   cstart   = TRUE,
-  cav      = TRUE,
+  cav.last      = TRUE,
   ptr      = TRUE,
   deg.fluc = TRUE,
   swing    = TRUE
@@ -99,7 +99,7 @@ o_data_ss <- PKNCAdata(o_conc_ss, o_dose_ss, intervals = ss_intervals)
 o_nca_ss  <- pk.nca(o_data_ss)
 
 as.data.frame(o_nca_ss) |>
-  filter(PPTESTCD %in% c("auclast", "cmax", "ctrough", "cstart", "cav",
+  filter(PPTESTCD %in% c("auclast", "cmax", "ctrough", "cstart", "cav.last",
                           "ptr", "deg.fluc", "swing")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
@@ -113,7 +113,7 @@ as.data.frame(o_nca_ss) |>
 ### Cstart and Ctrough
 
 `cstart` is the concentration at the **start** of the interval (time = `start`). For steady state this equals the pre-dose trough.
-`ctrough` is the concentration at the **end** of the interval (time = `end`). At steady state the two are equal apart from measurement error; here they differ only by the simulated residual noise.
+`ctrough` is the concentration at the **end** of the interval (time = `end`). At steady state the two are equal apart from measurement error; here they differ only by the simulated residual noise. Both are correct for an interval that does not start at time 0 (≥ 0.13.0; with intervals of 0 to 12 and 12 to 24 h, earlier versions gave an `NA` `ctrough` and the concentration at 24 h as `cstart` for the second interval), as is the interval AUMC (`aumcint.*`), which is weighted by the time since `start`.
 
 ```{r}
 as.data.frame(o_nca_ss) |>
@@ -124,11 +124,11 @@ as.data.frame(o_nca_ss) |>
 
 ### Cav — average concentration
 
-`cav = AUCτ / τ`. Useful for computing clearance at steady state (CL/F = dose / (AUCτ)).
+`cav.last = AUCτ / τ`. Useful for computing clearance at steady state (CL/F = dose / (AUCτ)).
 
 ```{r}
 as.data.frame(o_nca_ss) |>
-  filter(PPTESTCD %in% c("cav", "auclast")) |>
+  filter(PPTESTCD %in% c("cav.last", "auclast")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
   mutate(cav_check = auclast / tau) |>
@@ -144,6 +144,8 @@ These describe how much concentrations vary within a dosing interval — importa
 | `ptr` | Cmax / Ctrough |
 | `deg.fluc` | (Cmax − Cmin) / Cav × 100% |
 | `swing` | (Cmax − Cmin) / Cmin × 100% |
+
+`deg.fluc` is calculated from `cav.last` (the earlier name `cav` still works with a deprecation warning). A missing `cmin` or `cmax` gives an `NA` `swing` (≥ 0.13.0; it stopped the whole `pk.nca()` run before), and a `cmin` of zero or below gives `Inf`.
 
 ```{r}
 as.data.frame(o_nca_ss) |>
@@ -263,7 +265,7 @@ The details, including `find.dose.regimen()`, time units, and the `tau.choices` 
 
 ## Multiple-dose MRT and Vss {#multiple-dose-mrt-and-vss}
 
-`mrt.md.obs`, `mrt.md.pred`, `vss.md.obs`, and `vss.md.pred` estimate MRT and the volume of distribution at steady state from a steady-state dosing interval:
+`mrt.md.inf.obs`, `mrt.md.inf.pred`, `vss.md.inf.obs`, and `vss.md.inf.pred` estimate MRT and the volume of distribution at steady state from a steady-state dosing interval:
 
 $$MRT_{md} = \frac{AUMC_\tau + \tau \cdot (AUC_\infty - AUC_\tau)}{AUC_\tau} \qquad V_{ss} = CL \times MRT_{md}$$
 
@@ -271,10 +273,10 @@ The τ·(AUC∞ − AUCτ) term accounts for the drug still in the body at the e
 
 | Parameter | Meaning |
 |---|---|
-| `mrt.md.obs` | Multiple-dose MRT (AUC∞ extrapolated with observed Clast) |
-| `mrt.md.pred` | Multiple-dose MRT (AUC∞ extrapolated with predicted Clast) |
-| `vss.md.obs` | Vss from `mrt.md.obs` and `cl.last` |
-| `vss.md.pred` | Vss from `mrt.md.pred` and `cl.last` |
+| `mrt.md.inf.obs` | Multiple-dose MRT (AUC∞ extrapolated with observed Clast) |
+| `mrt.md.inf.pred` | Multiple-dose MRT (AUC∞ extrapolated with predicted Clast) |
+| `vss.md.inf.obs` | Vss from `mrt.md.inf.obs` and `cl.last` |
+| `vss.md.inf.pred` | Vss from `mrt.md.inf.pred` and `cl.last` |
 
 These parameters need τ. A `tau` column in the intervals gives it and takes precedence whenever it is present (≥ 0.13.0). Without that column, τ is detected from the group's dose times with `find.tau()`, which needs at least two doses. The steady-state dataset above records only the profiled dose, so nothing repeats and the `tau` column is required:
 
@@ -283,14 +285,14 @@ md_intervals <- data.frame(
   start      = 0,
   end        = tau,
   tau        = tau,
-  mrt.md.obs = TRUE,
-  vss.md.obs = TRUE
+  mrt.md.inf.obs = TRUE,
+  vss.md.inf.obs = TRUE
 )
 
 o_nca_md <- pk.nca(PKNCAdata(o_conc_ss, o_dose_ss, intervals = md_intervals))
 
 as.data.frame(o_nca_md) |>
-  filter(PPTESTCD %in% c("mrt.md.obs", "cl.last", "vss.md.obs")) |>
+  filter(PPTESTCD %in% c("mrt.md.inf.obs", "cl.last", "vss.md.inf.obs")) |>
   select(Subject, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
   arrange(Subject)
@@ -298,7 +300,7 @@ as.data.frame(o_nca_md) |>
 
 For the one-compartment model used in the simulation, MRT is 1/ke + 1/ka ≈ 13.2 h at the typical ke of 0.08/h. The individual estimates (10.1 to 14.9 h) spread around that value because each subject has its own ke.
 
-If τ can be neither given nor detected, these parameters are `NA` with a `pknca_warning_tau_undetermined` warning. PKNCA does not fall back to the single-dose equation. For IV infusions, use `mrt.ivmd.obs`, `mrt.ivmd.pred`, `vss.ivmd.obs`, and `vss.ivmd.pred` (≥ 0.13.0). They subtract half the infusion duration, without which MRT is high by `duration/2` and Vss by CL × `duration/2`.
+If τ can be neither given nor detected, these parameters are `NA` with a `pknca_warning_tau_undetermined` warning. PKNCA does not fall back to the single-dose equation. For IV infusions, use `mrt.ivmd.inf.obs`, `mrt.ivmd.inf.pred`, `vss.ivmd.inf.obs`, and `vss.ivmd.inf.pred` (≥ 0.13.0). They subtract half the infusion duration, without which MRT is high by `duration/2` and Vss by CL × `duration/2`.
 
 ---
 

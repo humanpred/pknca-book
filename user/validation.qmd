@@ -183,6 +183,24 @@ cat("PKNCA  (linear method): ", round(pknca_lin,       3), "\n")
 cat("Difference:             ", round(manual_auclast - pknca_lin, 6), "\n")
 ```
 
+### Comparing a direct calculation in a test
+
+A `pk.calc.*()` function called directly returns its value with attributes that `pk.nca()` moves into the results (≥ 0.13.0): the AUC and AUMC functions (and `pk.calc.half.life()` with manually selected points) attach the method that becomes `PPANMETH`, and a function that returns `NA` because of missing or unusable data attaches the reason that becomes the `exclude` column. The attributes carry through arithmetic, so a test that compares a direct result with a bare number by `identical()`, `testthat::expect_equal()`, or `isTRUE(all.equal())` fails on them; compare `as.numeric()` of the result, or use `ignore_attr = TRUE`:
+
+```{r direct-attributes}
+x_auc <- pk.calc.auc.last(conc = s1$conc, time = s1$Time, method = "linear")
+x_auc
+isTRUE(all.equal(x_auc, manual_auclast))
+isTRUE(all.equal(as.numeric(x_auc), manual_auclast))
+
+x_cmax <- pk.calc.cmax(c(NA, NA))
+x_cmax
+identical(x_cmax, NA)
+is.na(x_cmax)
+```
+
+`is.na()`, `ifelse()`, `c()`, `sum()`, and `max()` are unaffected, and `as.numeric()` drops the attribute.
+
 To confirm the current global method:
 
 ```{r auc-method}
@@ -248,5 +266,5 @@ Together, `packageVersion("PKNCA")`, `PKNCA.options()` (with any per-analysis ch
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [PKNCA_options_defaults()](https://humanpred.github.io/pknca/reference/PKNCA_options_defaults.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [PKNCA_options_defaults()](https://humanpred.github.io/pknca/reference/PKNCA_options_defaults.html) · [pk.calc.auc.last()](https://humanpred.github.io/pknca/reference/pk.calc.auxc.html) · [pk.calc.cmax()](https://humanpred.github.io/pknca/reference/pk.calc.cmax.html) · [pk.calc.half.life()](https://humanpred.github.io/pknca/reference/pk.calc.half.life.html)
 :::
