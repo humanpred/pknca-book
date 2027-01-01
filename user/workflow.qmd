@@ -57,8 +57,7 @@ head(d_dose)
 
 ### Step 2 — PKNCAconc
 
-`PKNCAconc` tells PKNCA the structure of your concentration data via a formula:
-`concentration ~ time | group1 / group2 / ...`
+`PKNCAconc()` defines the structure of your concentration data with a formula of plain column names: `concentration ~ time | group1 + group2` (or `concentration ~ time | study + subject / analyte`, with at most one `/`). The default subject column is the last grouping variable to the left of any `/` (or the last grouping variable when there is no `/`). Inline transformations (such as `log(conc)`), repeated column names, and extra `/` or unsupported operators are rejected (`pknca_error_formula_structure`).
 
 ```{r}
 o_conc <- PKNCAconc(d_conc, conc ~ Time | Subject)
@@ -67,14 +66,27 @@ print(o_conc)
 
 ### Step 3 — PKNCAdose
 
-`PKNCAdose` describes the dosing. The `route` argument is critical — it determines which parameters are estimable.
+`PKNCAdose()` describes the dosing (its formula allows `+` after `|`, never `/`, and may omit the dose amount as `~ time | groups` or the time as `dose ~ . | groups`). The `route` argument is critical — it determines which parameters are estimable.
 
 ```{r}
 o_dose <- PKNCAdose(d_dose, Dose ~ Time | Subject, route = "extravascular")
-print(o_dose)
+summary(o_dose)
 ```
 
-A negative dose amount is an error (`pknca_error_dose_negative`, ≥ 0.13.0), in `PKNCAdose()` and again in `pk.nca()` for a dose made negative later, for example by `mutate()`. A zero or missing dose is allowed, and a dose row excluded with `exclude` is not checked:
+`print()` and `summary()` work on `PKNCAconc`, `PKNCAdose`, and `PKNCAdata` objects and return the object invisibly.
+
+When `route` or `duration` is omitted in `PKNCAdose()`, PKNCA uses and validates any existing `route` or `duration` column in `data` (with a message) instead of assuming `"extravascular"` or `0` (before 1.0.0, existing columns were overwritten silently). If your dosing table already has a `route` column with non-PKNCA strings (such as `"PO"` or `"IV"`), pass `route` explicitly to replace it, or map it first with `pknca_match_route()` (see [Utility Functions](utilities.qmd)):
+
+```{r}
+d_dose_po <- data.frame(Subject = "1", Time = 0, Dose = 100, route = "PO")
+tryCatch(
+  PKNCAdose(d_dose_po, Dose ~ Time | Subject),
+  pknca_error_invalid_route = function(e) conditionMessage(e)
+)
+PKNCAdose(d_dose_po, Dose ~ Time | Subject, route = "extravascular")
+```
+
+A negative dose amount is an error (`pknca_error_dose_negative`, ≥ 1.0.0), in `PKNCAdose()` and again in `pk.nca()` for a dose made negative later, for example by `mutate()`. A zero or missing dose is allowed, and a dose row excluded with `exclude` is not checked:
 
 ```{r}
 tryCatch(
@@ -85,10 +97,24 @@ tryCatch(
 
 ### Step 4 — PKNCAdata
 
-`PKNCAdata` combines concentration and dose objects. If you don't specify `intervals`, PKNCA generates them from the dose times. It finds each group's dosing regimen and, for each interval it places, asks `pknca_interval_table()` for the parameters and the imputation that suit that interval's context (≥ 0.13.0). A single dose, as here, gets one interval from the dose to infinity that requests `auclast`, `cmax`, `tmax`, `tlag`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`. Its `impute` column holds `start_predose_conc0`: a concentration measured at the dose time is kept, a predose concentration is carried forward to the dose time when there is none, and 0 is imputed when there is neither (see the [Concentration Imputation chapter](imputation.qmd)). Multiple-dose data get one row per sampled dosing interval instead (typically the first one and the last one), built on the `aucint.*` family with `start_cmin` or `start_predose` imputation; [Automatic Intervals and Dosing Regimens](auto-intervals.qmd) explains how the regimen is detected and which intervals each design gets.
+`PKNCAdata()` combines concentration and dose objects. If you don't specify `intervals`, PKNCA generates them from the dose times. It finds each group's dosing regimen and, for each interval it places, asks `pknca_interval_table()` for the parameters and the imputation that suit that interval's context (≥ 1.0.0). A single dose, as here, gets one interval from the dose to infinity that requests `auclast`, `cmax`, `tmax`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`. Its `impute` column holds `start_predose_conc0`: a concentration measured at the dose time is kept, a predose concentration is carried forward to the dose time when there is none, and 0 is imputed when there is neither (see the [Concentration Imputation chapter](imputation.qmd)). Multiple-dose data get one row per sampled dosing interval instead (typically the first one and the last one), built on the `aucint.*` family with `start_predose_conc0` on the first dosing interval and `start_cmin` or `start_predose` on later ones; [Automatic Intervals and Dosing Regimens](auto-intervals.qmd) explains how the regimen is detected and which intervals each design gets.
 
 ```{r}
 o_data <- PKNCAdata(o_conc, o_dose)
+```
+
+Every shared grouping variable (such as `Period` or `Formulation`) must appear in both the concentration and dosing formulas: if `PKNCAdose()` has a grouping column absent from `PKNCAconc()` that maps multiple dose groups onto one concentration group, `PKNCAdata()` stops with `pknca_error_dose_unmatched_groups` (≥ 1.0.0):
+
+```{r}
+tryCatch(
+  PKNCAdata(
+    PKNCAconc(data.frame(Subject = "1", Time = c(0, 1, 2), conc = c(0, 5, 2)),
+              conc ~ Time | Subject),
+    PKNCAdose(data.frame(Subject = "1", Period = c(1, 2), Time = c(0, 0), Dose = c(100, 200)),
+              Dose ~ Time | Period + Subject)
+  ),
+  pknca_error_dose_unmatched_groups = function(e) conditionMessage(e)
+)
 ```
 
 You can inspect the auto-generated intervals. The interval table has one logical column per known parameter, so this keeps only the columns that request something:
@@ -100,8 +126,8 @@ o_data$intervals |>
 ```
 
 ::: {.callout-note}
-## Changed in 0.13.0
-Before 0.13.0, a single dose got the intervals in the `single.dose.aucs` option instead: `auclast` over 0 to 24 (which assumed hours) plus `cmax`, `tmax`, `half.life`, and `aucinf.obs` over 0 to infinity, with no imputation. Because the single-dose interval now imputes a concentration at the dose time, results change when no sample was taken at the dose time: AUCs that need a concentration there are now calculated from the imputed one, where the legacy intervals give `NA` with an exclusion reason (see the [Concentration Imputation chapter](imputation.qmd)). `PKNCA.options(auto.interval.method = "legacy")` (or `options = list(auto.interval.method = "legacy")` in `PKNCAdata()`) restores the previous parameter lists. The [Interval Selection chapter](intervals.qmd) shows how to build the same tables yourself with `pknca_interval_table()`.
+## Changed in 1.0.0
+Before 1.0.0, a single dose got the intervals in the `single.dose.aucs` option instead: `auclast` over 0 to 24 (which assumed hours) plus `cmax`, `tmax`, `half.life`, and `aucinf.obs` over 0 to infinity, with no imputation. Because the single-dose interval now imputes a concentration at the dose time, results change when no sample was taken at the dose time: AUCs that need a concentration there are now calculated from the imputed one, where the legacy intervals give `NA` with an exclusion reason (see the [Concentration Imputation chapter](imputation.qmd)). `PKNCA.options(auto.interval.method = "legacy")` (or `options = list(auto.interval.method = "legacy")` in `PKNCAdata()`) restores the previous parameter lists. The [Interval Selection chapter](intervals.qmd) shows how to build the same tables yourself with `pknca_interval_table()`.
 :::
 
 ### Step 5 — pk.nca
@@ -111,6 +137,8 @@ Run all calculations:
 ```{r}
 o_nca <- pk.nca(o_data)
 ```
+
+When dosing data are omitted (or lack dose amounts, times, or durations), `pk.nca()` runs quietly if no requested parameter needs dosing, and emits a `pknca_message_missing_dose` message naming the skipped parameters only when a requested parameter requires the missing dosing input. Errors during `pk.nca()` preserve their classed `pknca_error_*` condition directly (rather than wrapping it in a `purrr` error), with the failing group and interval at the start of the message (see the [Architecture chapter](../dev/architecture.qmd)).
 
 ### Results
 
@@ -126,7 +154,7 @@ summary(o_nca)
 
 ### Unbound concentrations
 
-`PKNCAconc(frac_unbound = )` (≥ 0.13.0) takes the fraction unbound as a value or the name of a column, greater than 0 and at most 1, with `NA` where it does not apply (for example, urine). `pk.nca()` then calculates every parameter on the total concentration and on the unbound concentration (the concentration times `frac_unbound`), and the results gain a first grouping column, `frac_unbound`, with the values `"total concentration"` and `"unbound concentration"`:
+`PKNCAconc(frac_unbound = )` (≥ 1.0.0) takes the fraction unbound as a value or the name of a column, greater than 0 and at most 1, with `NA` where it does not apply (for example, urine). `pk.nca()` then calculates every parameter on the total concentration and on the unbound concentration (the concentration times `frac_unbound`), and the results gain a first grouping column, `frac_unbound`, with the values `"total concentration"` and `"unbound concentration"`:
 
 ```{r}
 o_nca_fu <- pk.nca(PKNCAdata(
@@ -140,7 +168,7 @@ as.data.frame(o_nca_fu) |>
   arrange(frac_unbound, Subject, PPTESTCD)
 ```
 
-Within an interval, the values of a group must be all `NA` or all non-missing. Rows with `NA` are not used for unbound results, so parameters such as an unbound renal clearance are not calculated for them. It works for dense and sparse data. In CDISC output (`out_format = "cdisc"`) unbound results have `PPCAT` "UNBOUND CONCENTRATION" and a `UNB.` prefix in `PPGRPID`, a mapping that PKNCA describes as a proposal pending review.
+Within an interval, the values of a group must be all `NA` or all non-missing. Rows with `NA` are not used for unbound results, so parameters such as an unbound renal clearance are not calculated for them. It works for dense and sparse data. In CDISC output (`out_format = "cdisc"`), total and unbound results gain `PPCAT` (`"TOTAL CONCENTRATION"` and `"UNBOUND CONCENTRATION"`) and unbound results get a `UNB.` prefix in `PPGRPID`, a mapping that PKNCA describes as a proposal pending review.
 
 ---
 
@@ -174,19 +202,22 @@ as.data.frame(o_nca2)
 
 ## Controlling calculations with PKNCA.options()
 
-`PKNCA.options()` is the global settings registry. Call it with no arguments to get a named list of all current settings. See also the vignette [Options for Controlling PKNCA](https://humanpred.github.io/pknca/articles/v40-options-for-controlling-PKNCA.html).
+`PKNCA.options()` is the global settings registry. Call it with no arguments to get a named list of all current settings, or pass a character vector of option names to query several at once. See also the vignette [Options for Controlling PKNCA](https://humanpred.github.io/pknca/articles/v40-options-for-controlling-PKNCA.html).
 
 ```{r}
 current_options <- PKNCA.options()
 names(current_options)
+PKNCA.options(c("auc.method", "min.hl.points"))
 ```
 
-PKNCA `r packageVersion("PKNCA")` has `r length(PKNCA.options())` options. (Printing `PKNCA.options()` itself shows every value, including `single.dose.aucs`, which is a full interval data frame with one column per parameter.) Two helpers read the registry without changing it (≥ 0.13.0 for `PKNCA_options_defaults()`): `PKNCA_options_defaults()` gives the default of one option or all of them, which is useful after the current values have been changed, and `PKNCA.options.describe()` gives the package's own description of an option.
+PKNCA `r packageVersion("PKNCA")` has `r length(PKNCA.options())` options. (Printing `PKNCA.options()` itself shows every value, including `single.dose.aucs`, which is a full interval data frame with one column per parameter.) Two helpers read the registry without changing it (≥ 1.0.0 for `PKNCA_options_defaults()`): `PKNCA_options_defaults()` gives the default of one option or all of them, which is useful after the current values have been changed, and `PKNCA.options.describe()` gives the package's own description of an option.
 
 ```{r}
 PKNCA_options_defaults("auto.interval.tolerance")
 PKNCA.options.describe("auto.interval.tolerance")
 ```
+
+Option values are validated once when set in `PKNCA.options()` or `PKNCAdata(options = )` — invalid values raise `pknca_error_invalid_option_*`, unknown option names raise `pknca_error_unknown_options`, and option warnings fire once when set rather than once per profile.
 
 All options and what they control:
 
@@ -203,16 +234,17 @@ Each rule is derived in [AUC integration methods](https://humanpred.github.io/pk
 | Option | Default | Effect |
 |---|---|---|
 | `min.hl.points` | `3` | Minimum data points for a valid λz regression |
-| `max.hl.points` | `Inf` | Maximum number of points that automatic point selection may use; must be more than `min.hl.points` (≥ 0.13.0) |
-| `min.hl.start.time` | `0` | Earliest time at which automatic point selection may start the λz regression; `0` does not restrict it (≥ 0.13.0) |
+| `max.hl.points` | `Inf` | Maximum number of points that automatic point selection may use; must be more than `min.hl.points` (≥ 1.0.0) |
+| `min.hl.start.time` | `0` | Earliest time at which automatic point selection may start the λz regression; `0` does not restrict it (≥ 1.0.0) |
 | `adj.r.squared.factor` | `0.0001` | Selection tolerance: the regression with the most points whose adjusted R² is within this value of the best adjusted R² is chosen (favors more points when fits are nearly equal) |
-| `r.squared.factor` | `NA` | The same tolerance on the unadjusted R² instead (≥ 0.13.0). Setting either factor takes the other out of use, so exactly one is in use; `NA` means "select on the other one" |
+| `r.squared.factor` | `NA` | The same tolerance on the unadjusted R² instead (≥ 1.0.0). Setting either factor takes the other out of use, so exactly one is in use; `NA` means "select on the other one" |
 | `min.hl.r.squared` | `0.9` | Minimum unadjusted R² for λz acceptance (post-hoc exclusion via `exclude_nca_min.hl.r.squared()`) |
 | `min.span.ratio` | `2` | Minimum ratio of time span to half-life (post-hoc exclusion via `exclude_nca_span.ratio()`) |
 | `allow.tmax.in.half.life` | `FALSE` | Allow the Tmax timepoint in the λz regression |
-| `hl_method` | `"log-linear"` | `"log-linear"` (OLS) or `"tobit"` (censored likelihood) (≥ 0.13.0) |
-| `tobit_n_points_penalty` | `0` | Exponent in the Tobit window-selection criterion (residual × n^penalty); positive values favor shorter windows (≥ 0.13.0) |
-| `tobit_optim_control` | `list()` | Control list forwarded to `stats::optim()` for Tobit optimization (≥ 0.13.0) |
+| `hl_method` | `"log-linear"` | `"log-linear"` (OLS) or `"tobit"` (censored likelihood) (≥ 1.0.0) |
+| `adj.tobit.residual.factor` | `0` | Additive tolerance on the Tobit window-selection criterion (log-concentration SD units); among windows within this tolerance of the best criterion with λz > 0, the largest window is chosen (≥ 1.0.0) |
+| `tobit_n_points_penalty` | `0` | Non-negative exponent in the Tobit window-selection criterion (`adj.tobit.residual * n^(-tobit_n_points_penalty)`); `0` is neutral and positive values favor larger windows (≥ 1.0.0) |
+| `tobit_optim_control` | `list()` | Control list forwarded to `stats::optim()` (method `"BFGS"`) for Tobit optimization (≥ 1.0.0) |
 
 Details: the [Half-Life chapter](halflife.qmd), [Half-Life Calculation](https://humanpred.github.io/pknca/articles/v06-half-life-calculation.html), and [Half-life calculation with Tobit regression](https://humanpred.github.io/pknca/articles/v06-half-life-calculation-tobit.html).
 
@@ -226,7 +258,7 @@ Details: the [Half-Life chapter](halflife.qmd), [Half-Life Calculation](https://
 
 | Option | Default | Effect |
 |---|---|---|
-| `sparse_lambda_z_se` | `"delta"` | How the standard error of a sparse `aucinf.obs` or `aumcinf.obs` accounts for the estimated λz: `"delta"` adds its uncertainty with the delta method; `"none"` treats λz as known (≥ 0.13.0). See the [Sparse Sampling chapter](sparse.qmd) |
+| `sparse_lambda_z_se` | `"delta"` | How the standard error of a sparse `aucinf.obs` or `aumcinf.obs` accounts for the estimated λz: `"delta"` adds its uncertainty with the delta method; `"none"` treats λz as known (≥ 1.0.0). See the [Sparse Sampling chapter](sparse.qmd) |
 
 **Concentration handling**
 
@@ -239,15 +271,15 @@ Details: the [Half-Life chapter](halflife.qmd), [Half-Life Calculation](https://
 
 | Option | Default | Effect |
 |---|---|---|
-| `first.tmax` | `TRUE` | `TRUE` = return first Tmax when tied; `FALSE` = return last |
-| `first.tmin` | `TRUE` | `TRUE` = return first Tmin when tied; `FALSE` = return last (≥ 0.13.0) |
+| `first.tmax` | `TRUE` | `TRUE` = return first Tmax (or ERTmax) when tied; `FALSE` = return last |
+| `first.tmin` | `TRUE` | `TRUE` = return first Tmin when tied; `FALSE` = return last (≥ 1.0.0) |
 
 **Automatic intervals**
 
 | Option | Default | Effect |
 |---|---|---|
-| `auto.interval.method` | `"builder"` | Where the parameters of automatically generated intervals come from: `"builder"` asks `pknca_interval_table()` for the parameters and imputation that suit each interval; `"legacy"` uses the pre-0.13.0 lists (`single.dose.aucs` for a single dose; AUClast, Cmax, and Tmax for each dosing interval) (≥ 0.13.0) |
-| `auto.interval.tolerance` | `0.05` | How far before an interval boundary a sample may be drawn and still count as the sample at that boundary, as a fraction of the interval length (a trough at 167.5 h still ends an interval nominally ending at 168 h) (≥ 0.13.0) |
+| `auto.interval.method` | `"builder"` | Where the parameters of automatically generated intervals come from: `"builder"` asks `pknca_interval_table()` for the parameters and imputation that suit each interval; `"legacy"` uses the pre-1.0.0 lists (`single.dose.aucs` for a single dose; AUClast, Cmax, and Tmax for each dosing interval) (≥ 1.0.0) |
+| `auto.interval.tolerance` | `0.05` | How far before an interval boundary a sample may be drawn and still count as the sample at that boundary, as a fraction of the interval length (a trough at 167.5 h still ends an interval nominally ending at 168 h) (≥ 1.0.0) |
 | `single.dose.aucs` | (data frame) | Intervals for single-dose data, used only with `auto.interval.method = "legacy"` |
 | `tau.choices` | `NA` | Nominal dosing intervals (τ) that detected dosing intervals are matched to. `NA` uses the built-in set from every 4 hours to every 12 weeks (Q4H, QID, TID, BID, QD, ..., Q12W); a numeric vector replaces it. An interval that matches none is reported as found in the dose times, with a `pknca_warning_tau_not_nominal` warning |
 
@@ -258,12 +290,13 @@ The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) shows 
 | Option | Default | Effect |
 |---|---|---|
 | `max.missing` | `0.5` | Maximum fraction of missing values allowed before suppressing a summary statistic |
-| `keep_interval_cols` | `NULL` | Additional columns from the intervals data frame to carry through to results |
+| `keep_interval_cols` | `NULL` | Additional columns from the intervals data frame to carry through to results, `summary()`, and CDISC output (can be set globally via `PKNCA.options()` or per analysis, and reset to `NULL`) |
 | `allow_partial_missing_units` | `FALSE` | Allow some parameters to lack unit definitions when a units table is provided |
+| `auto_convert_units` | `TRUE` | Automatically standardize volumes to `"L"` (or `"mL/kg"` for `/kg` doses), clearances to `"L/<time>"` (or `"mL/kg/<time>"`), `volpk` to `"L"`, and `fe` to `"fraction"` when building units tables (≥ 1.0.0). See the [Units chapter](units.qmd) |
 | `progress` | `TRUE` | Show a progress bar during `pk.nca()` |
-| `debug` | `NULL` | Enable internal debug output (not for routine use) |
+| `debug` | `FALSE` | Enable internal debug output (not for routine use; `FALSE` by default since 1.0.0, and `NULL` is rejected) |
 
-Override for a single analysis by passing `options` to `PKNCAdata()`. To rerun with different settings, build a new `PKNCAdata` object with the new `options` and call `pk.nca()` again:
+Override for a single analysis by passing `options` to `PKNCAdata()`. `summary()` on a `PKNCAresults` object applies per-analysis options passed to `PKNCAdata(options = )` (such as `max.missing`) first, and reads all other options from the current `PKNCA.options()` at summary time. To rerun with different settings, build a new `PKNCAdata` object with the new `options` and call `pk.nca()` again:
 
 ```{r}
 o_data_strict <- PKNCAdata(
@@ -275,7 +308,9 @@ o_data_strict <- PKNCAdata(
 )
 ```
 
-`update()` has a method for `PKNCAresults` objects only (there is none for `PKNCAconc`, `PKNCAdose`, or `PKNCAdata`). `update(o_nca, data = o_data_new)` is meant for the case where only the concentration or dose data change, such as an interactive app that excludes a point: it recalculates the groups whose data changed and keeps the other results. Any other difference between the old and new `PKNCAdata` objects, including different `options`, makes it recalculate everything with a `pknca_warning_full_recalculation` warning, so for a change of settings, calling `pk.nca()` on the new object directly is the clearer choice.
+`as_PKNCAdata(o_nca)` extracts the `PKNCAdata` object keeping only the options explicitly passed to `PKNCAdata(options = )` (the full resolved snapshot remains in `o_nca$data$options`), so rerunning `pk.nca(as_PKNCAdata(o_nca))` picks up current global `PKNCA.options()` for options the analysis did not override.
+
+`update()` has a method for `PKNCAresults` objects only (there is none for `PKNCAconc`, `PKNCAdose`, or `PKNCAdata`). `update(o_nca, data = o_data_new)` is meant for the case where only the concentration or dose data change, such as an interactive app that excludes a point: it recalculates the groups whose data changed and keeps the other results (dropping any rows added by `normalize()` with a warning). Any other difference between the old and new `PKNCAdata` objects, including different `options`, makes it recalculate everything with a `pknca_warning_full_recalculation` warning, so for a change of settings, calling `pk.nca()` on the new object directly is the clearer choice.
 
 ---
 
@@ -299,5 +334,5 @@ ggplot(auclast_df, aes(x = Subject, y = PPORRES)) +
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [PKNCA_options_defaults()](https://humanpred.github.io/pknca/reference/PKNCA_options_defaults.html) · [PKNCA.options.describe()](https://humanpred.github.io/pknca/reference/PKNCA.options.describe.html) · [pknca_interval_table()](https://humanpred.github.io/pknca/reference/pknca_interval_table.html) · [update()](https://humanpred.github.io/pknca/reference/update.PKNCAresults.html) · [exclude_nca_min.hl.r.squared()](https://humanpred.github.io/pknca/reference/exclude_nca.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [PKNCA_options_defaults()](https://humanpred.github.io/pknca/reference/PKNCA_options_defaults.html) · [PKNCA.options.describe()](https://humanpred.github.io/pknca/reference/PKNCA.options.describe.html) · [pknca_interval_table()](https://humanpred.github.io/pknca/reference/pknca_interval_table.html) · [as_PKNCAdata()](https://humanpred.github.io/pknca/reference/as_PKNCAconc.html) · [update()](https://humanpred.github.io/pknca/reference/update.PKNCAresults.html) · [pknca_match_route()](https://humanpred.github.io/pknca/reference/pknca_match_route.html) · [exclude_nca_min.hl.r.squared()](https://humanpred.github.io/pknca/reference/exclude_nca.html)
 :::

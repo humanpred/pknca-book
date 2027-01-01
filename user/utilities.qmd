@@ -80,7 +80,14 @@ interp.extrap.conc(conc = conc_ex, time = time_ex, time.out = 12,
                    lambda.z = hl_ex$lambda.z)
 ```
 
-The method (linear vs log-linear) follows the `auc.method` setting. Extrapolation beyond Tlast requires supplying `lambda.z` (the terminal slope) — the function never estimates λz itself, and without `lambda.z` the result is `NA`. The example above estimates it with `pk.calc.half.life()`, covered next. For interpolation around dose events, see the [Dose-Aware Interpolation chapter](dose-aware-interpolation.qmd) and the vignette [Methods for Dose-Aware Interpolation and Extrapolation](https://humanpred.github.io/pknca/articles/v21-methods-for-dose-aware-interpolation-and-extrapolation.html).
+The method (linear vs log-linear) follows the `auc.method` setting. Extrapolation beyond Tlast requires supplying `lambda.z` (the terminal slope) — the function never estimates λz itself, and without `lambda.z` the result is `NA`. `interp.extrap.conc()` honors `conc.origin` and `options` (such as `first.tmax`), and rejects unknown, unnamed, or duplicate `...` arguments with classed errors (suggesting close argument names). When a profile has no non-missing concentrations (or `conc.blq = "drop"` drops every point), interpolation returns `NA` rather than `0` (whereas an all-zero profile kept as zero still returns `0`):
+
+```{r}
+interp.extrap.conc(conc = c(0, 0, 0), time = c(0, 1, 2), time.out = 1,
+                   conc.blq = "drop")
+```
+
+The earlier example estimates λz with `pk.calc.half.life()`, covered next. For interpolation around dose events, see the [Dose-Aware Interpolation chapter](dose-aware-interpolation.qmd) and the vignette [Methods for Dose-Aware Interpolation and Extrapolation](https://humanpred.github.io/pknca/articles/v21-methods-for-dose-aware-interpolation-and-extrapolation.html).
 
 ---
 
@@ -101,13 +108,13 @@ hl_result[c("half.life", "lambda.z", "r.squared", "lambda.z.n.points",
             "lambda.z.time.first", "span.ratio")]
 ```
 
-This is the same function called internally by `pk.nca()` when `half.life = TRUE`.
+This is the same function called internally by `pk.nca()` when `half.life = TRUE`. It also accepts `units`-class vectors for `conc` and `time` (≥ 1.0.0), converting related time and concentration arguments to match and returning plain-numeric columns.
 
 ---
 
 ## Direct AUC computation: `pk.calc.auc.all()`
 
-Computes AUC directly on a concentration-time vector with the chosen integration method. It returns the AUC with a `"method"` attribute (≥ 0.13.0) naming that method — the text that `pk.nca()` moves into the `PPANMETH` column of its results.
+Computes AUC directly on a concentration-time vector with the chosen integration method. It returns the AUC with a `"method"` attribute (≥ 1.0.0) naming that method — the text that `pk.nca()` moves into the `PPANMETH` column of its results.
 
 ```{r}
 pk.calc.auc.all(
@@ -117,12 +124,14 @@ pk.calc.auc.all(
 )
 ```
 
-The attribute carries through arithmetic, so wrap the result in `as.numeric()` before comparing it to a bare number (for example with `identical()` or `testthat::expect_equal()`):
+The attribute carries through arithmetic, and `NA` results from direct `pk.calc.*()` calls (such as `pk.calc.auc.inf.obs()` with `lambda.z = NA`, or `pk.calc.aucint.*()` on an all-missing profile) also carry an `"exclude"` attribute stating the reason (for example, `"the half-life is NA"` or `"No data for AUC calculation"`). Wrap direct results in `as.numeric()` (or test `NA` with `is.na()`) before comparing them to bare numbers with `identical()` or `testthat::expect_equal()`:
 
 ```{r}
 as.numeric(pk.calc.auc.all(conc = subj1$conc, time = subj1$Time,
                            method = "lin up/log down"))
 ```
+
+When calling `pk.calc.auc.all()` directly with a finite `interval` ending past a positive last sample, no trailing triangle is added (`AUCall` equals `AUClast`, matching `pk.nca()`), and finite-interval `AUCinf` extrapolates from the concentration at the interval end. Profiles with no non-missing concentrations (or where `conc.blq = "drop"` drops every point) return `NA` with `"No data for AUC calculation"` from `pk.calc.aucint.*()` and `pk.calc.aumcint.*()`, rather than `0`.
 
 Other direct AUC functions:
 
@@ -209,6 +218,14 @@ o_dose_inf <- setDuration(o_dose_iv, duration = 0.5)
 as.data.frame(o_dose_inf)[c("route", "duration")]
 ```
 
+When `route` or `duration` is omitted in `PKNCAdose()`, `setRoute()`, or `setDuration()`, PKNCA uses and validates any existing `route` or `duration` column in the dosing data (with a message) instead of overwriting it with `"extravascular"` or `0` (before 1.0.0, existing columns were overwritten silently). Supply `route` or `duration` explicitly to replace an existing column, or map route spellings first with `pknca_match_route()` below:
+
+```{r}
+d_dose_col <- data.frame(subject = "1", dose = 100, time = 0, duration = 0.5)
+o_dose_col <- PKNCAdose(d_dose_col, dose ~ time | subject, route = "intravascular")
+as.data.frame(o_dose_col)[c("route", "duration")]
+```
+
 This is useful when you want to test how route assumption changes affect MRT or Vss calculations without re-specifying the `PKNCAdose` object from scratch.
 
 ---
@@ -221,7 +238,7 @@ By default, returns the downstream parameters that depend on a given parameter �
 get.parameter.deps("half.life")
 ```
 
-For the opposite direction, `recursive = TRUE` (≥ 0.13.0) returns what a parameter is calculated from, following each dependency back to the raw inputs (such as `conc`, `time`, and `dose`) and the arguments of the calculation functions along the way, including the options they read:
+For the opposite direction, `recursive = TRUE` (≥ 1.0.0) returns what a parameter is calculated from, following each dependency back to the raw inputs (such as `conc`, `time`, and `dose`) and the arguments of the calculation functions along the way, including the options they read:
 
 ```{r}
 get.parameter.deps("vss.inf.obs", recursive = TRUE)
@@ -237,13 +254,17 @@ get.interval.cols()[["vss.inf.obs"]]$depends
 
 ## Listing all current option values: `PKNCA.options()`
 
-`PKNCA.options()` with no arguments returns the full named list of current settings:
+`PKNCA.options()` with no arguments returns the full named list of current settings, and a character vector queries several options at once (unknown option names raise `pknca_error_unknown_options`, and `NULL`-default options such as `keep_interval_cols` can be reset to `NULL` cleanly):
+
+```{r}
+PKNCA.options(c("auc.method", "min.hl.points", "debug"))
+```
 
 ```{r}
 PKNCA.options()
 ```
 
-`PKNCA_options_defaults()` (≥ 0.13.0) returns the default value of one or more options (or all of them, with no argument) without changing the current settings — unlike `PKNCA.options(default = TRUE)`, which resets them:
+`PKNCA_options_defaults()` (≥ 1.0.0) returns the default value of one or more options (or all of them, with no argument) without changing the current settings — unlike `PKNCA.options(default = TRUE)`, which resets them:
 
 ```{r}
 PKNCA_options_defaults(c("auc.method", "min.hl.points", "max.hl.points"))
@@ -259,7 +280,7 @@ PKNCA.options.describe("auc.method")
 
 ## Choosing an option value: `PKNCA.choose.option()`
 
-Selects a value from either the local `options` list passed to `PKNCAdata()` or the global `PKNCA.options()` defaults. Useful when writing custom parameter functions that need to respect session-level settings.
+Selects a value from either the local `options` list passed to `PKNCAdata()` or the global `PKNCA.options()` defaults. Useful when writing custom parameter functions that need to respect session-level settings. Invalid option names or values signal classed `pknca_error_*` conditions, just as validation and `pk.nca()` calculation errors do throughout PKNCA (preserving their PKNCA error class directly rather than wrapping it in a `purrr` error; see the [Architecture chapter](../dev/architecture.qmd)).
 
 ```{r}
 # With no local override, returns the global default
@@ -273,7 +294,7 @@ PKNCA.choose.option("min.hl.points", options = list(min.hl.points = 5))
 
 ---
 
-## Routes of administration: `pknca_routes()` and `pknca_match_route()` (≥ 0.13.0)
+## Routes of administration: `pknca_routes()` and `pknca_match_route()` (≥ 1.0.0)
 
 `pknca_routes()` lists the routes PKNCA distinguishes. With `synonyms = TRUE` it returns a table of the spellings data use for a route ("po", "intravenous bolus", CDISC `ROUTE` terms, ...), the route PKNCA uses for each, and the `PKNCAdose(route = )` value it implies; `pknca_match_route()` looks a character vector up in that table, giving `NA` for spellings it does not know. A spelling that does not say bolus or infusion maps to the generic `"iv"`.
 
@@ -287,9 +308,9 @@ The `dose_route` column is ready to pass to the `route` argument of `PKNCAdose()
 
 ---
 
-## Converting durations: `pknca_difftime_to_unit()` (≥ 0.13.0)
+## Converting durations: `pknca_difftime_to_unit()` (≥ 1.0.0)
 
-Converts a `difftime` (such as a collection duration computed as the difference of two date-times) into a number in an analysis time unit — the conversion `pk.nca()` applies to date-time data. A value that is not a `difftime` is an error.
+Converts a `difftime` (such as a collection duration computed as the difference of two date-times) into a number in an analysis time unit — the conversion `pk.nca()` applies to date-time data. Base-R time units and common spellings (`"s"`, `"mins"`, `"hr"`, `"h"`, `"day"`, `"wk"`, and so on) work without the `units` package installed; a value that is not a `difftime` or an unrecognized unit string is an error.
 
 ```{r}
 pknca_difftime_to_unit(as.difftime(90, units = "mins"), "hr")
@@ -299,7 +320,7 @@ Date-time concentration and dose times are covered in the [date-time chapter](da
 
 ---
 
-## Checking inputs before building objects (≥ 0.13.0)
+## Checking inputs before building objects (≥ 1.0.0)
 
 Applications that assemble PKNCA objects from user data can run the same checks PKNCA runs, before calling the constructors:
 

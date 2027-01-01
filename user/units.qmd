@@ -18,7 +18,7 @@ Tabulation Model) PP (PK Parameters) domain:
 | Column | Meaning |
 |--------|---------|
 | `PPORRESU` | Original reporting unit (the unit the result is expressed in) |
-| `PPSTRESU` | Standardized unit (populated when a conversion is requested) |
+| `PPSTRESU` | Standardized unit (populated when automatic, preferred, or custom conversions are active) |
 | `PPSTRES` | Result expressed in the standardized unit |
 
 This makes the output submission-ready and prevents silent unit mismatches when
@@ -30,8 +30,8 @@ vignette [Unit Assignment and Conversion with PKNCA](https://humanpred.github.io
 ## Assigning units at object creation
 
 Units can be supplied directly to `PKNCAconc()` and `PKNCAdose()` as string
-literals or as the name of a column in your data frame that holds the unit
-string per row.
+literals or as the name of a character or factor column in your data frame that
+holds the unit string per row.
 
 ### Arguments in `PKNCAconc()`
 
@@ -49,6 +49,7 @@ The unit-related arguments are:
 - `concu_pref` — preferred output unit for concentration (triggers conversion)
 - `timeu_pref` — preferred output unit for time (triggers conversion)
 - `amountu_pref` — preferred output unit for amount (triggers conversion)
+- `volumeu_pref` — preferred volume unit for automatic volume, clearance, and collected-volume conversions (≥ 1.0.0)
 
 ### Arguments in `PKNCAdose()`
 
@@ -87,7 +88,7 @@ o_conc_col <- PKNCAconc(Theoph_units, conc ~ Time | Subject,
 This function builds a complete mapping from every NCA parameter to its
 reporting unit, derived from the four base units you supply.
 
-In PKNCA ≥ 0.13.0, `pknca_units_table()` is an **S3 generic**. The most useful new method is `pknca_units_table.PKNCAdata()`, which extracts units directly from a fully assembled `PKNCAdata` object — useful when units are already embedded in `PKNCAconc` and `PKNCAdose`:
+In PKNCA ≥ 1.0.0, `pknca_units_table()` is an **S3 generic**. The `PKNCAdata` method extracts units directly from a fully assembled `PKNCAdata` object — useful when units are already embedded in `PKNCAconc` and `PKNCAdose`:
 
 ```{r}
 # Units already embedded in the data objects
@@ -104,12 +105,12 @@ o_dose_u <- PKNCAdose(
 )
 o_data_u <- PKNCAdata(o_conc_u, o_dose_u)
 
-# Extract units from the PKNCAdata object (≥ 0.13.0)
+# Extract units from the PKNCAdata object (≥ 1.0.0)
 u_from_data <- pknca_units_table(o_data_u)
 head(u_from_data, 6)
 ```
 
-### Built automatically by `PKNCAdata()` (≥ 0.13.0)
+### Built automatically by `PKNCAdata()` (≥ 1.0.0)
 
 You rarely need to call the `PKNCAdata` method yourself: when `PKNCAdata()` is called without a `units` argument, it builds the same table from the unit arguments of the `PKNCAconc` and `PKNCAdose` objects and stores it in the object. Every result of `pk.nca()` then has a `PPORRESU` column:
 
@@ -121,7 +122,7 @@ as.data.frame(pk.nca(o_data_u)) |>
   select(PPTESTCD, PPORRES, PPORRESU)
 ```
 
-When the unit arguments name columns of the data, the table is stratified by the groups, so that each analyte or specimen can have its own units. A unit column must have one value within each concentration group; a value that changes within a group (including `NA` for some rows) is the `pknca_error_units_nonuniform_groups` error naming the groups:
+When the unit arguments name columns of the data, the table is stratified by the groups, so that each analyte or specimen can have its own units. A unit column must have one value within each concentration group; a value that changes within a group (including `NA` for some rows) raises `pknca_error_units_nonuniform_groups` naming the groups. For sparse PK, the subject column is ignored because animals are pooled, so every subject in a sparse group must share the same concentration and dose units:
 
 ```{r}
 Theoph_mixed <- Theoph_df |> mutate(conc_unit = ifelse(Time > 10, "ng/mL", "mg/L"))
@@ -151,22 +152,35 @@ args(getS3method("pknca_units_table", "default"))
 ```
 
 PKNCA derives composite units automatically (e.g. `auclast` gets `h*mg/L`
-from `timeu="h"` and `concu="mg/L"`). Each base unit is optional: a parameter
-whose unit needs a base unit that was not given (for example, `ae` without
-`amountu`) gets an `NA` unit in the table.
+from `timeu="h"` and `concu="mg/L"`). Compound unit strings containing spaces,
+dots, or signed exponents (such as `"ng mL-1"` or `"mg kg-1"`) are wrapped in
+parentheses when building derived units, so they work alongside slash notation
+(`"ng/mL"`, `"mg/kg"`). Each base unit is optional: a parameter whose unit
+needs a base unit that was not given (for example, `ae` without `amountu`)
+gets an `NA` unit in the table.
+
+Dimensionless parameters distinguish `"unitless"` from `"fraction"`:
+`span.ratio`, `ptr`, and `ratio.*` carry `"unitless"` (`span.ratio` and `ptr`
+used `"fraction"` in 0.12.1), while bioavailability (`f.*`) and standardized
+`fe` carry `"fraction"`. Converting `"fraction"` to `"%"` therefore scales
+bioavailability and `fe` without changing `span.ratio`, `ptr`, or ratios;
+convert `"unitless"` to scale unitless parameters.
 
 ### Output columns
 
-The returned data frame has exactly two columns when no preferred units are
-requested:
+When any automatic, preferred, or custom conversion is active (the default when
+the `units` package ≥ 1.1-0 is installed and convertible volume, clearance, or
+excretion units are present), the returned data frame has four columns:
 
 | Column | Content |
 |--------|---------|
 | `PPORRESU` | Reporting unit for this parameter |
 | `PPTESTCD` | Parameter code (e.g. `"cmax"`, `"auclast"`, `"tmax"`) |
+| `PPSTRESU` | Standardized target unit |
+| `conversion_factor` | Multiplier from `PPORRESU` to `PPSTRESU` |
 
-When preferred units are requested, two additional columns appear:
-`PPSTRESU` (target unit) and `conversion_factor`.
+When no conversion applies (for example, `auto_convert = FALSE` with no
+preferred units or `conversions`), only `PPORRESU` and `PPTESTCD` are returned.
 
 ```{r}
 u <- pknca_units_table(concu = "mg/L", timeu = "h",
@@ -175,7 +189,7 @@ u <- pknca_units_table(concu = "mg/L", timeu = "h",
 # The table covers all NCA parameters
 nrow(u)
 
-# Sample rows
+# Sample rows (volumes and clearances are standardized automatically)
 u[u$PPTESTCD %in% c("cmax", "auclast", "tmax", "cl.inf.obs", "vz.inf.obs"), ]
 ```
 
@@ -200,20 +214,65 @@ o_data <- PKNCAdata(o_conc2, o_dose2, units = u)  # u built in the section above
 # Run NCA
 res <- pk.nca(o_data)
 
-# Units appear in the PPORRESU column: mg/L from the table,
-# not the ng/mL set on the object
+# Units appear in PPORRESU (mg/L from the table, not ng/mL from the object),
+# and automatic conversions populate PPSTRES and PPSTRESU
 df <- as.data.frame(res)
-stopifnot("PPORRESU" %in% names(df))  # unit column present on every row
+stopifnot("PPORRESU" %in% names(df))
 
 df |>
   filter(Subject == "1",
-                PPTESTCD %in% c("auclast", "cmax", "tmax")) |>
-  select(PPTESTCD, PPORRES, PPORRESU)
+                PPTESTCD %in% c("auclast", "cmax", "cl.inf.obs")) |>
+  select(PPTESTCD, PPORRES, PPORRESU, PPSTRES, PPSTRESU)
 ```
 
 Whenever a units table is in effect, `PPORRESU` is populated for every result
-row. The standardized-unit columns `PPSTRESU` and `PPSTRES` appear only when
-preferred or custom conversions are requested, as the next sections show.
+row. `PPSTRESU` and `PPSTRES` are populated whenever automatic, preferred, or
+custom conversions are active.
+
+---
+
+## Automatic unit conversions (≥ 1.0.0)
+
+By default (`auto_convert = TRUE`, controlled by
+`PKNCA.options(auto_convert_units = TRUE)`), `pknca_units_table()` and
+automatic tables built by `PKNCAdata()` standardize volume, clearance, and
+excretion-fraction units into conventional reporting units when the `units`
+package (version 1.1-0 or later) can convert them:
+
+| Parameter family | Default `PPSTRESU` | Dose per kg (e.g. `"mg/kg"`, `"mg kg-1"`) |
+|---|---|---|
+| Volumes (`vz.*`, `vss.*`) | `"L"` | `"mL/kg"` |
+| Clearances (`cl.*`) | `"L/<time>"` | `"mL/kg/<time>"` |
+| Renal clearances (`clr.*`) | `"L/<time>"` | `"L/<time>"` |
+| Collected volume (`volpk`, unit type `"collected_volume"`) | `"L"` | `"L"` |
+| Fraction excreted (`fe`) | `"fraction"` | `"fraction"` |
+
+`<time>` is `timeu_pref` when given, otherwise `timeu`. Pass `volumeu_pref` to
+`pknca_units_table()` or `PKNCAconc()` to replace `"L"` and `"mL"` across the
+volume, clearance, and `volpk` targets (for example, `volumeu_pref = "mL"`
+reports volumes in `"mL"` and clearances in `"mL/<time>"`). Passing
+`volumeu_pref` with `auto_convert = FALSE` ignores it with
+`pknca_warning_volumeu_pref_without_auto_convert`.
+
+Set `auto_convert = FALSE` or `PKNCA.options(auto_convert_units = FALSE)` to
+disable automatic conversions and keep only `PPORRESU` (the 0.12.1 behavior
+when no preferred or custom conversions are requested):
+
+```{r}
+u_ml <- pknca_units_table(concu = "mg/L", timeu = "h", doseu = "mg",
+                          volumeu_pref = "mL")
+u_ml[u_ml$PPTESTCD %in% c("cl.inf.obs", "vz.inf.obs"), ]
+
+u_no_auto <- pknca_units_table(concu = "mg/L", timeu = "h", doseu = "mg",
+                               auto_convert = FALSE)
+u_no_auto[u_no_auto$PPTESTCD %in% c("cl.inf.obs", "vz.inf.obs"), ]
+```
+
+Automatic conversions and `units`-computed conversion factors require the
+optional `units` package at version **1.1-0 or later**. If `units` is not
+installed or is older than 1.1-0, PKNCA loads normally and treats `units` as
+unavailable: automatic conversions are skipped and custom conversions must
+supply an explicit `conversion_factor`.
 
 ---
 
@@ -254,7 +313,7 @@ as.data.frame(res_pref) |>
 `PPORRES`/`PPORRESU` hold the original value and unit; `PPSTRES`/`PPSTRESU`
 hold the converted value and unit.
 
-`"mcg"` is accepted as a unit (≥ 0.13.0), an alias of `"ug"`, so units such as
+`"mcg"` is accepted as a unit (≥ 1.0.0), an alias of `"ug"`, so units such as
 `"mcg/mL"` convert to preferred units:
 
 ```{r}
@@ -265,16 +324,18 @@ u_mcg <- pknca_units_table(
 u_mcg[u_mcg$PPTESTCD %in% c("cmax", "auclast", "tmax"), ]
 ```
 
-Loading PKNCA adds `"mcg"` (like `"fraction"`) to the `units` package with
-`units::install_unit()`, which changes the udunits database of the whole R
-session, so `"mcg"` is then available to every package that uses `units`.
+Loading PKNCA adds `"mcg"`, `"fraction"`, and `"unitless"` to the `units`
+package with `units::install_unit()` (when `units` ≥ 1.1-0 is installed),
+which changes the udunits database of the whole R session so those units are
+available to every package that uses `units`.
 
-With unit columns whose units differ between groups, preferred units no longer
-stop `PKNCAdata()` when some groups are already in the preferred units
-(≥ 0.13.0): those groups report their own units with a conversion factor of 1,
-and the others are converted. Results are also matched to the units table by
-group value, so integer, numeric, date, and factor group columns work, and a
-factor group column stays a factor in the results.
+With unit columns whose units differ between groups, groups that are already in
+the preferred units keep their own units with a conversion factor of 1, while
+the other groups are converted; likewise, when a units table with conversions
+is combined with one without conversions, unconverted rows keep their original
+units with a factor of 1. Results are matched to the units table by group
+value, so integer, numeric, date, and factor group columns work, and a factor
+group column stays a factor in the results.
 
 ---
 
@@ -285,13 +346,25 @@ non-standard reporting preference), pass a `conversions` data frame to
 `pknca_units_table()`. For a molar-conversion example and per-analyte unit
 tables, see [the vignette's analyte section](https://humanpred.github.io/pknca/articles/v07-unit-conversion.html#how-do-i-add-different-unit-conversions-for-different-analytes).
 
-### Required columns
+### Columns
 
-| Column | Type | Meaning |
-|--------|------|---------|
-| `PPORRESU` | character | The original unit to match |
-| `PPSTRESU` | character | The target unit |
-| `conversion_factor` | numeric | Multiplier (original × factor = target). Use `NA` to ask PKNCA to compute it. |
+| Column | Type | Required | Meaning |
+|--------|------|----------|---------|
+| `PPORRESU` | character | Yes | The original unit to match |
+| `PPSTRESU` | character | Yes | The target unit |
+| `conversion_factor` | numeric | No | Multiplier (original × factor = target). Omit or use `NA` to let `units` compute it. |
+| `PPTESTCD` | character | No | Parameter code to target (≥ 1.0.0); `NA` applies to every parameter with that `PPORRESU`. |
+
+Preferred-unit and automatic conversions match by both `PPTESTCD` and
+`PPORRESU`, so unrelated parameters that happen to share a unit string (such as
+tissue concentrations in `"ng/mg"` and `fe`, or `concu = "%"` and percentage
+parameters) do not collide. Adding `PPTESTCD` to `conversions` gives the same
+per-parameter control, and keyed rows take precedence over unkeyed rows,
+automatic conversions, and preferred units. When `units` cannot compute one or
+more missing factors (unrecognized or dimensionally incompatible units),
+`pknca_units_table()` collects every failing pair and stops once with
+`pknca_error_units_conversion_factor_needed` explaining how to supply
+`conversion_factor`.
 
 ### Example: report concentration as ug/mL instead of mg/L
 
@@ -318,6 +391,34 @@ as.data.frame(res_custom) |>
                 PPTESTCD %in% c("auclast", "cmax")) |>
   select(PPTESTCD, PPORRES, PPORRESU, PPSTRES, PPSTRESU)
 ```
+
+---
+
+## Re-converting existing results with `pknca_unit_conversion()` (≥ 1.0.0)
+
+`pknca_unit_conversion()` is an S3 generic for `PKNCAresults` objects and
+results data frames that applies a new units table without rerunning
+`pk.nca()`. Conversions always start from `PPORRES` and replace `PPORRESU`,
+`PPSTRESU`, and `PPSTRES`, so re-converting never compounds earlier factors. On
+a `PKNCAresults` object, it also updates `object$data$units` while keeping the
+original provenance.
+
+```{r}
+u_ng <- pknca_units_table(
+  concu = "mg/L", timeu = "h", doseu = "mg", amountu = "mg",
+  concu_pref = "ng/mL", volumeu_pref = "mL"
+)
+res_ng <- pknca_unit_conversion(res, units = u_ng)
+
+as.data.frame(res_ng) |>
+  filter(Subject == "1", PPTESTCD %in% c("cmax", "auclast", "cl.inf.obs")) |>
+  select(PPTESTCD, PPORRES, PPORRESU, PPSTRES, PPSTRESU)
+```
+
+Normalized parameters added to a `PKNCAresults` object by `normalize()` or
+`normalize_by_col()` also receive derived units during `pknca_unit_conversion()`
+from their base parameter and normalizer unit; see
+[Post-Processing Results](postprocessing.qmd).
 
 ---
 
@@ -367,7 +468,7 @@ theirs.
 
 ---
 
-## The time unit and the dosing interval (≥ 0.13.0)
+## The time unit and the dosing interval (≥ 1.0.0)
 
 The time unit of the concentration data (`timeu` in `PKNCAconc()`) is not only a label. `PKNCAdata()` uses it when it detects the dosing interval (tau) for automatically generated intervals, and `pk.nca()` uses it for the tau of multiple-dose parameters: dose times are compared with nominal dosing intervals (every 4 hours to every 12 weeks) in that unit. **Times without a unit are taken to be hours.** Data recorded in minutes or days without saying so are therefore compared with intervals in hours. For once-daily doses recorded in minutes, the 1440-minute spacing is read as 1440 hours and snapped to the nearest nominal interval, every 8 weeks:
 
@@ -377,17 +478,17 @@ find.dose.regimen(dose_times_min)[, c("interval", "label")]
 find.dose.regimen(dose_times_min, timeu = "min")[, c("interval", "label")]
 ```
 
-Give `timeu` to `PKNCAconc()` whenever the times are not in hours (together with the other base units; see above). An interval that matches no nominal interval gives the `pknca_warning_tau_not_nominal` warning, and without the units package a `timeu` other than hours gives the `pknca_message_tau_units_fallback` message and leaves the interval to the dose times. Interval and regimen detection are covered in the [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd).
+Give `timeu` to `PKNCAconc()` whenever the times are not in hours (together with the other base units; see above). An interval that matches no nominal interval gives the `pknca_warning_tau_not_nominal` warning. Base-R `difftime` units (`"secs"`, `"mins"`, `"hours"`, `"days"`, `"weeks"`) and common spellings (`"s"`, `"min"`, `"hr"`, `"h"`, `"day"`, `"wk"`, etc.) work even without the `units` package; a `timeu` outside those spellings without `units` (≥ 1.1-0) installed gives the `pknca_message_tau_units_fallback` message and uses the raw dose-time spacing. Interval and regimen detection are covered in the [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd).
 
 With date-time (`POSIXct`) concentration and dose times, the analysis unit is `timeu_pref` when given, otherwise `timeu`, otherwise hours, and the times are converted directly into it; see the [Date-Time Data and Time References chapter](datetime.qmd).
 
 ---
 
-## Units of secondary parameters (≥ 0.13.0)
+## Units of secondary parameters (≥ 1.0.0)
 
-A secondary parameter, such as a renal clearance or a metabolite ratio, is calculated from values of two different profiles, and its unit is composed from the units of the values it was actually calculated from. A renal clearance dividing a urine amount in `mg` by a plasma AUC in `hr*ng/mL` is reported in `mg/(hr*ng/mL)`, not in units built from the urine group alone. The composition happens in the units table, which gains `<group column>_ref` columns and one row per pair of groups, and results gain the same columns naming the group each secondary value took its reference from.
+A secondary parameter, such as a renal clearance or a metabolite ratio, is calculated from values of two different profiles, and its unit is composed from the units of the values it was actually calculated from. A renal clearance dividing a urine amount in `mg` by a plasma AUC in `hr*ng/mL` is reported in `mg/(hr*ng/mL)`, not in units built from the urine group alone. `pknca_units_table()` on a `PKNCAdata` object keeps one row per group stratum without `<group column>_ref` columns; the composition happens on demand when `pk.nca()` or `pknca_unit_conversion()` assigns units to results, and the results gain `<group column>_ref` columns naming the group each secondary value took its reference from.
 
-No value is made `NA` for unit reasons. The standardized value (`PPSTRES`) of a secondary parameter is the quotient of its two sides' standardized values, each converted with its own group's conversion, so a units table per group (one table per analyte, bound together) can, for example, convert each analyte to moles and give a molar metabolite ratio (≥ 0.13.0). A metabolite ratio (`mr.*`) is in `"g/g"` between two masses and `"mol/mol"` between two amounts of substance. Where the two sides of a quotient are convertible (a `ratio.*` of two analytes reported in `ng/mL` and `mg/L`), the raw quotient is standardized through `PPSTRES` to a `PPSTRESU` of `"fraction"`; where they are not (a bioavailability between a dose in `mg` and a dose in `mg/kg`), the composite units stand. An analysis with such a quotient therefore gains `PPSTRES` and `PPSTRESU` columns, which equal `PPORRES` and `PPORRESU` for every other parameter. Worked examples are in the [Secondary Parameters chapter](secondary-parameters.qmd).
+No value is made `NA` for unit reasons. The standardized value (`PPSTRES`) of a secondary parameter is the quotient of its two sides' standardized values, each converted with its own group's conversion, so a units table per group (one table per analyte, bound together) can, for example, convert each analyte to moles and give a molar metabolite ratio. A metabolite ratio (`mr.*`) is in `"g/g"` between two masses, `"mol/mol"` between two amounts of substance, and `"unitless"` for non-mass/non-molar units; mixing mass and molar units between metabolite and parent stops with `pknca_error_mr_units_mixed`. Where the two sides of a quotient are convertible, the raw quotient is standardized through `PPSTRES` to a `PPSTRESU` of `"unitless"` for `ratio.*` (for example, two analytes reported in `ng/mL` and `mg/L`) and `"fraction"` for bioavailability (`f.*`); where they are not (a bioavailability between a dose in `mg` and a dose in `mg/kg`), the composite units stand. An analysis with such a quotient therefore gains `PPSTRES` and `PPSTRESU` columns, which equal `PPORRES` and `PPORRESU` for every other parameter. Worked examples are in the [Secondary Parameters chapter](secondary-parameters.qmd).
 
 ---
 
@@ -397,18 +498,20 @@ No value is made `NA` for unit reasons. The standardized value (`PPSTRES`) of a 
 |------|-----|
 | Assign units at data creation | `concu`, `timeu`, `doseu` args in `PKNCAconc()` / `PKNCAdose()` |
 | Build a complete unit table | `pknca_units_table(concu, doseu, amountu, timeu)` |
-| Build the units table from the unit arguments (≥ 0.13.0) | Automatic in `PKNCAdata()` when `units` is not given |
+| Build the units table from the unit arguments (≥ 1.0.0) | Automatic in `PKNCAdata()` when `units` is not given |
+| Control automatic volume/clearance conversions (≥ 1.0.0) | `volumeu_pref`, `auto_convert`, or `PKNCA.options(auto_convert_units = ...)` |
 | Pass units to the analysis | `PKNCAdata(..., units = u)` |
 | Convert to preferred output units | Add `concu_pref`, `timeu_pref`, etc. to `pknca_units_table()` |
-| Custom / non-metric conversions | `conversions` argument in `pknca_units_table()` |
-| Inspect units in results | `as.data.frame(res)$PPORRESU` |
-| Extract units from a PKNCAdata object (≥ 0.13.0) | `pknca_units_table(o_data)` |
-| Match dosing intervals in the right unit (≥ 0.13.0) | `timeu` in `PKNCAconc()` (unitless times are hours) |
+| Custom / per-parameter conversions | `conversions` (with optional `PPTESTCD`) in `pknca_units_table()` |
+| Re-convert existing results without rerunning `pk.nca()` (≥ 1.0.0) | `pknca_unit_conversion(res, units = u_new)` |
+| Inspect units in results | `as.data.frame(res)$PPORRESU` and `$PPSTRESU` |
+| Extract units from a PKNCAdata object (≥ 1.0.0) | `pknca_units_table(o_data)` |
+| Match dosing intervals in the right unit (≥ 1.0.0) | `timeu` in `PKNCAconc()` (unitless times are hours) |
 | Allow some parameters without units (≥ 0.12.0) | `PKNCA.options(allow_partial_missing_units = TRUE)` |
 
 
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [pknca_units_table()](https://humanpred.github.io/pknca/reference/pknca_units_table.html) · [find.dose.regimen()](https://humanpred.github.io/pknca/reference/find.dose.regimen.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [pknca_units_table()](https://humanpred.github.io/pknca/reference/pknca_units_table.html) · [pknca_unit_conversion()](https://humanpred.github.io/pknca/reference/pknca_unit_conversion.html) · [find.dose.regimen()](https://humanpred.github.io/pknca/reference/find.dose.regimen.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
 :::

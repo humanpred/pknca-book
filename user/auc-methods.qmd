@@ -29,11 +29,11 @@ PKNCA offers four families of AUC — AUClast, AUCall, AUCinf (in observed and p
 | `aucall` | Last measured timepoint | Post-last-measurable BLQs treated as 0 | When you want to include the BLQ tail |
 | `aucinf.obs` | Extrapolated to ∞ (using observed Clast) | — | When half-life is reliable |
 | `aucinf.pred` | Extrapolated to ∞ (using predicted Clast from λz fit) | — | When Clast is noisy |
-| `aucint.*` | Any user-defined time window (dose-aware, ≥ 0.13.0) | Follows the `.last`, `.all`, or `.inf` suffix | Partial AUC, bioequivalence |
+| `aucint.*` | Any user-defined time window (dose-aware, ≥ 1.0.0) | Follows the `.last`, `.all`, or `.inf` suffix | Partial AUC, bioequivalence |
 
 Two related families use the same suffixes: `auciv*` (IV bolus AUCs that back-extrapolate C0; see the [IV dosing chapter](intravascular.qmd)) and, for sparse sampling, the `_se`/`_df` companions such as `auclast_se` (see the [sparse NCA chapter](sparse.qmd)).
 
-Each AUC row in the `pk.nca()` results records its integration method in the `PPANMETH` column (≥ 0.13.0), for example `"AUC: lin up/log down"`. A direct call such as `pk.calc.auc.last()` returns its value with the same text in a `"method"` attribute; use `as.numeric()` to drop it before comparing the value to a bare number.
+Each AUC row in the `pk.nca()` results records its integration method in the `PPANMETH` column (≥ 1.0.0), for example `"AUC: lin up/log down"`. A direct call such as `pk.calc.auc.last()` returns its value with the same text in a `"method"` attribute; use `as.numeric()` to drop it before comparing the value to a bare number.
 
 For a worked example computing these AUC flavors on a full dataset, see the [AUC Calculation with PKNCA vignette](https://humanpred.github.io/pknca/articles/v05-auc-calculation-with-PKNCA.html).
 
@@ -65,6 +65,8 @@ as.data.frame(o_nca_blq) |>
 ```
 
 > `aucall` ≥ `auclast` when there are post-last-measurable BLQ timepoints, since those are treated as 0 and add a small triangle to the AUC — here the triangle from Clast at t = 24.37 down to 0 at t = 26.
+
+In direct calls to `pk.calc.auc.all()` or `pk.calc.aumc.all()` with a finite `interval` ending past the last measured sample, `AUCall` equals `AUClast` whenever the last concentration is above the LOQ (no trailing triangle is added), matching `pk.nca()`.
 
 ---
 
@@ -98,14 +100,17 @@ as.data.frame(o_nca_partial) |>
 | `aucint.inf.obs` | Extrapolated with λz from the observed Clast | Only when the window extends past Tlast |
 | `aucint.inf.pred` | Extrapolated with λz from the predicted Clast | Only when the window extends past Tlast |
 
-Every `aucint.*` parameter is **dose-aware** (≥ 0.13.0) whenever dosing data are given: it uses dose-aware interpolation (`interp.extrap.conc.dose()`) at the interval start and end, and it uses the route and duration of each dose, so an IV bolus is not treated as an extravascular dose. Three rules follow from that:
+Every `aucint.*` parameter is **dose-aware** (≥ 1.0.0) whenever dosing data are given: it uses dose-aware interpolation (`interp.extrap.conc.dose()`) at the interval start and end, and it uses the route and duration of each dose, so an IV bolus is not treated as an extravascular dose. Several rules follow from that:
 
+- **Finite `end` required in `pk.nca()`.** Requesting any interval AUC or AUMC (`aucint.*`, `aumcint.*`) or a parameter derived from one (`cav.int.*`, `cl.int.*`, etc.) on an interval with `end = Inf` stops with `pknca_error_aucint_infinite_end`, naming the non-interval parameter to use instead (`auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`) or asking for a finite `end`.
 - **The profile ends at the next dose.** The profile being integrated ends at the first dose at or after `end`, so a concentration measured after that dose is never interpolated back into the window. When the window covers a whole dosing interval, `aucint.last` and `aucint.all` equal `auclast` and `aucall`.
+- **BLQ rules apply per dose profile (≥ 1.0.0).** `conc.blq` is applied separately to each dose profile rather than across all doses combined, so a measured zero trough between two doses is kept instead of being dropped as a middle BLQ (in 0.12.1 it was dropped). At an IV bolus dose time, a concentration strictly above the surrounding samples counts as post-bolus and belongs only to the new dose; see the [Dose-aware interpolation chapter](dose-aware-interpolation.qmd).
 - **Only `start` and `end` are estimated.** A dose *inside* the window is integrated across using the concentrations measured on either side of it; no concentration is imputed at that dose.
-- **The interval's imputation applies (≥ 0.13.0).** The interval AUCs are calculated from all of the group's data, so that the concentration at a boundary can be estimated from the samples outside the interval; within the interval, those data are the imputed ones, as for `auclast`. When the imputation sets the concentration at the start (`start_predose`, `start_cmin`, `start_predose_conc0`, `start_conc0`, or a chain of them), that value is the start instead of an estimate from the samples around it, and `end_conc_drop` drops a sample at the end. Every imputation method reaches them, including a user-defined `PKNCA_impute_method_*()` function; with no imputation nothing changes. Before 0.13.0 the interval AUCs ignored the imputation, so with a predose sample drawn just before the dose, `aucint.last` and `auclast` over the same dosing interval could differ.
+- **The interval's imputation applies (≥ 1.0.0).** The interval AUCs are calculated from all of the group's data, so that the concentration at a boundary can be estimated from the samples outside the interval; within the interval, those data are the imputed ones, as for `auclast`. When the imputation sets the concentration at the start (`start_predose`, `start_cmin`, `start_predose_conc0`, `start_conc0`, or a chain of them), that value is the start instead of an estimate from the samples around it, and `end_conc_drop` drops a sample at the end. Every imputation method reaches them, including a user-defined `PKNCA_impute_method_*()` function; with no imputation nothing changes. In 0.12.1, interval AUCs ignored the imputation, so with a predose sample drawn just before the dose, `aucint.last` and `auclast` over the same dosing interval could differ.
 - **λz is used only when it is needed.** A window that ends at or before Tlast is interpolated throughout, so `aucint.inf.obs` and `aucint.inf.pred` are reported, and are not excluded with the half-life, even when λz could not be estimated. When the window extends past Tlast and λz cannot be estimated, the `.inf` forms over a finite window use `AUCall` for the region after Tlast, and `PPANMETH` says so ("Extrapolation: AUCall (half-life not estimable)"); PKNCA 0.12.1 gave `NA` there. An unmeasured concentration at the start of the window that is the trough before the dose starting it is extrapolated from the profile before that dose with λz, wherever the window ends.
+- **Empty and single-sample profiles.** When an interval has no non-missing concentrations (or `conc.blq = "drop"` removes every point), `aucint.*` and `aumcint.*` return `NA` with the exclusion reason `"No data for AUC calculation"` (in 0.12.1 they returned `0`), while an all-zero BLQ profile with zeros kept still returns `0`. With only one measured concentration and no sample at the dose time, `aucint.*` integrates the triangle from `conc.origin` (default `0`) — exclude single-sample intervals with `exclude_nca_count_conc_measured(min_count = 2)` — and any uncalculable interval AUC records an exclusion reason (such as `"AUC cannot be calculated with only one measured concentration"`).
 
-When no dosing data are given, the calculation falls back to plain interpolation across the whole profile (`interp.extrap.conc()`). The `PPANMETH` column of the results (≥ 0.13.0) says which happened ("Interpolation: dose-aware" or "Interpolation: not dose-aware (no dosing data)") and how the region after Tlast was handled ("Extrapolation: none", "AUClast", "AUCall", or "half-life").
+When no dosing data are given, the calculation falls back to plain interpolation across the whole profile (`interp.extrap.conc()`), and `aucint.last` still stops accumulating area at Tlast (matching `auclast` and returning `0` for windows entirely after Tlast). The `PPANMETH` column of the results (≥ 1.0.0) says which happened ("Interpolation: dose-aware" or "Interpolation: not dose-aware (no dosing data)") and how the region after Tlast was handled ("Extrapolation: none", "AUClast", "AUCall", or "half-life").
 
 > **Deprecated names:** the `.dose` variants (`aucint.last.dose`, `aucint.all.dose`, `aucint.inf.obs.dose`, `aucint.inf.pred.dose`, and the matching `aumcint.*.dose` names) are earlier names of the parameters without `.dose`, because every `aucint`/`aumcint` parameter is now dose-aware. Requesting one gives the value of the parameter without `.dose`, under the name requested, with the warning `pknca_warning_deprecated_parameter` once per session; request `aucint.last` and the rest instead. See [Renamed parameters](intervals.qmd#renamed-parameters).
 
@@ -171,7 +176,39 @@ d_compare$PPANMETH
 
 With the doses given, `aucint.last` stops at Tlast (8 h; 24.4), and `aucint.inf.obs` extrapolates from 8 to 12 h along the terminal slope (30.6). Without the doses, PKNCA cannot know that the 12.5-hour sample follows a new dose, so both parameters interpolate from the 8-hour sample up toward it and overestimate the area (34.6).
 
-### Interval AUMC (`aumcint.*`) (≥ 0.13.0) {#interval-aumc}
+### BLQ troughs and empty profiles
+
+Because `conc.blq` runs separately on each dose profile, a measured zero trough between two doses (here at t = 12 h) is kept rather than dropped as a middle BLQ, so `aucint.last` and `aucint.all` match `auclast` and `aucall` over the first dosing interval:
+
+```{r}
+d_md_blq <- data.frame(
+  subject = "A",
+  time = c(0, 1, 2, 4, 8, 12, 13, 14, 16, 20, 24),
+  conc = c(0, 4, 3, 2, 1,  0,  4,  3,  2,  1,  0)
+)
+d_md_blq_dose <- data.frame(subject = "A", time = c(0, 12), dose = 100)
+
+o_nca_md_blq <- pk.nca(PKNCAdata(
+  PKNCAconc(d_md_blq, conc ~ time | subject),
+  PKNCAdose(d_md_blq_dose, dose ~ time | subject),
+  intervals = data.frame(start = 0, end = 12,
+                         auclast = TRUE, aucall = TRUE,
+                         aucint.last = TRUE, aucint.all = TRUE)
+))
+
+as.data.frame(o_nca_md_blq) |>
+  filter(PPTESTCD %in% c("auclast", "aucall", "aucint.last", "aucint.all")) |>
+  select(PPTESTCD, PPORRES)
+```
+
+When all concentrations are missing or dropped by `conc.blq = "drop"`, `aucint.*` returns `NA` with an exclusion reason rather than `0`, whereas an all-zero profile with zeros kept still returns `0`:
+
+```{r}
+pk.calc.aucint.last(c(0, 0), c(0, 12), start = 0, end = 12, conc.blq = "drop")
+pk.calc.aucint.last(c(0, 0), c(0, 12), start = 0, end = 12, conc.blq = "keep")
+```
+
+### Interval AUMC (`aumcint.*`) (≥ 1.0.0) {#interval-aumc}
 
 The `aumcint.*` family mirrors `aucint.*` for the first-moment curve, with the same dose-aware rules: `aumcint.last`, `aumcint.all`, `aumcint.inf.obs`, and `aumcint.inf.pred`.
 
@@ -214,7 +251,7 @@ as.data.frame(o_nca_interp) |>
   select(start, end, PPTESTCD, PPORRES)
 ```
 
-`auclast` stops at the 3.82-hour sample (32.1), while `aucint.last` adds the area from 3.82 h to the interpolated concentration at 5 h (42.1).
+`auclast` stops at the 3.82-hour sample (32.1), while `aucint.last` adds the area from 3.82 h to the interpolated concentration at 5 h (42.1). When an interval starts or ends between two measured samples, each split piece of that segment is integrated with the method of the full segment so sub-interval AUCs add up to the whole — including the linear post-Tlast triangle of `AUCall` and segments into a kept mid-profile zero.
 
 When dosing data are given, the `aucint.*` and `aumcint.*` parameters estimate their boundaries with dose-aware interpolation instead, so a boundary at a dose time takes the concentration from the correct side of the dose — see the [Dose-aware interpolation chapter](dose-aware-interpolation.qmd).
 
@@ -297,11 +334,11 @@ Overestimates during the descending phase (gives too much weight to the higher c
 Uses **linear** integration from start up to Tmax, and **log-linear** integration from Tmax onward:
 $$\text{AUC}_{t_i \to t_{i+1}} = \frac{(C_i - C_{i+1})}{\ln C_i - \ln C_{i+1}} \times (t_{i+1} - t_i) \quad \text{(post-Tmax)}$$
 
-The switch point is Tmax (not whether concentrations are rising or falling), so any post-Tmax secondary peak is integrated log-linearly even if concentrations are rising. Falls back to linear for any interval where either endpoint is zero, or where two consecutive concentrations after Tmax are equal (≥ 0.13.0; earlier versions gave `NaN` there). Not recommended — `"lin up/log down"` is almost always preferable as it switches on actual direction rather than Tmax.
+The switch point is Tmax (not whether concentrations are rising or falling), so any post-Tmax secondary peak is integrated log-linearly even if concentrations are rising. Log-linear steps are used only when both endpoints of a segment are strictly positive and distinct, falling back to linear when either endpoint is zero or negative or when two consecutive post-Tmax concentrations are equal (in 0.12.1, equal or negative endpoints produced `NaN`). Not recommended — `"lin up/log down"` is almost always preferable as it switches on actual direction rather than Tmax.
 
 **Lin up / log down (`"lin up/log down"`) — default**
 
-Hybrid: linear trapezoidal on the ascending phase (when $C_{i+1} \geq C_i$), log-linear on the descending phase (when $C_{i+1} < C_i$). Best of both worlds for most PK profiles.
+Hybrid: linear trapezoidal on the ascending phase (when $C_{i+1} \geq C_i$), log-linear on the descending phase (when $C_{i+1} < C_i$ and both endpoints are strictly positive; segments with a zero or negative concentration fall back to linear). Best of both worlds for most PK profiles.
 
 ```{r}
 # Profile with AUClast shaded
@@ -342,8 +379,8 @@ $$\text{AUMC} = \int_0^{t_{\mathrm{last}}} t \cdot C(t) \, dt$$
 | `aumcall` | AUMC from 0 to last, treating BLQ as 0 |
 | `aumcinf.obs` | AUMC extrapolated to ∞, observed Clast |
 | `aumcinf.pred` | AUMC extrapolated to ∞, predicted Clast |
-| `aumcint.last`, `aumcint.all`, `aumcint.inf.obs`, `aumcint.inf.pred` (≥ 0.13.0) | AUMC over a time window, dose-aware (see [Interval AUMC](#interval-aumc)) |
-| `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all` (≥ 0.13.0) | IV bolus AUMC with C0 back-extrapolation (see the [IV dosing chapter](intravascular.qmd)) |
+| `aumcint.last`, `aumcint.all`, `aumcint.inf.obs`, `aumcint.inf.pred` (≥ 1.0.0) | AUMC over a time window, dose-aware (see [Interval AUMC](#interval-aumc)) |
+| `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all` (≥ 1.0.0) | IV bolus AUMC with C0 back-extrapolation (see the [IV dosing chapter](intravascular.qmd)) |
 
 ```{r}
 aumc_interval <- data.frame(
@@ -377,7 +414,7 @@ These interval parameters are requested the same way as AUCs and often accompany
 | `aucabove.trough.all` | Ctrough (concentration at end of interval) |
 | `aucabove.predose.all` | Cpredose (concentration at interval start) |
 
-Since PKNCA 0.13.0 the area above the threshold interpolates the time at which the concentration crosses it, with the same rule as the AUC method (log interpolation on a falling segment for `"lin up/log down"`), and measured concentrations below the threshold are no longer treated as BLQ. So a trough between two peaks is no longer dropped, and results change from earlier versions when a profile crosses the threshold, and for the logarithmic methods when the threshold is not zero. `pk.calc.aucabove()` shows it directly; with the linear method the value is the sum of the trapezoids above 2 and of the triangles between each crossing and the neighboring sample:
+The area above the threshold interpolates the threshold-crossing times with the active AUC method (log interpolation on a falling segment for `"lin up/log down"` when both endpoints are positive and distinct, linear otherwise), and measured concentrations below the threshold are kept rather than treated as BLQ so troughs between peaks are preserved. (In 0.12.1, concentrations below the threshold were set to zero and treated as BLQ, which dropped troughs between peaks and changed values when the threshold was nonzero under log methods.) Negative concentrations emit `pknca_warning_negative_concentration` and integrate linearly. `pk.calc.aucabove()` shows it directly; with the linear method the value is the sum of the trapezoids above 2 and of the triangles between each crossing and the neighboring sample:
 
 ```{r}
 conc_two_peaks <- c(0, 6, 3, 1, 5, 3, 1)
@@ -386,7 +423,7 @@ pk.calc.aucabove(conc_two_peaks, time_two_peaks, conc_above = 2, method = "linea
 pk.calc.aucabove(conc_two_peaks, time_two_peaks, conc_above = 2, method = "lin up/log down")
 ```
 
-`conc_above` must be finite (≥ 0.13.0); `Inf` or `-Inf` is an error.
+`conc_above` must be finite (≥ 1.0.0); `Inf` or `-Inf` is an error.
 
 ```{r}
 # ctrough requires an observation exactly at the interval end —
@@ -409,7 +446,7 @@ as.data.frame(o_nca_above) |>
 
 ### Time above a threshold (`time.above`)
 
-`time.above` computes the total duration (in time units) for which the concentration exceeds a specified threshold. The threshold is set via the `conc_above` column in the intervals data frame.
+`time.above` computes the total duration (in time units) for which the concentration exceeds a specified threshold. The threshold is set via the `conc_above` column in the intervals data frame. It applies the `conc.blq` and `conc.na` rules before calculating (so a mid-profile BLQ zero is dropped under the default rule; set `conc.blq = "keep"` to retain it), supports all three AUC methods including `"lin-log"`, and uses log crossing interpolation only when both segment endpoints are strictly positive (falling back to linear otherwise). In 0.12.1, `time.above` kept all zeros and errored on `"lin-log"`.
 
 ```{r}
 # Time above 2 mg/L
@@ -450,7 +487,7 @@ as.data.frame(o_nca_td) |>
 
 ### Average concentration (`cav.*`)
 
-The average concentration is an AUC divided by the interval duration, and since PKNCA 0.13.0 there is one for every AUC that covers only the interval: `cav.last` (from `auclast`; earlier named `cav`), `cav.all` (from `aucall`), the `cav.int.*` family below, and, for IV bolus dosing, `cav.iv.last`, `cav.iv.all`, and `cav.ivint.*` (from the `auciv*` AUCs). There is no Cav from AUCinf,obs or AUCinf,pred, which include the area after the interval. `deg.fluc` is calculated from `cav.last`; see the [Multiple-Dose chapter](multiple-dose.qmd).
+The average concentration is an AUC divided by the interval duration (`end − start`). PKNCA provides one for every interval-bounded AUC: `cav.last` (from `auclast`; formerly `cav`), `cav.all` (≥ 1.0.0, from `aucall`), the `cav.int.*` family below, and, for IV bolus dosing, `cav.iv.last`, `cav.iv.all`, and `cav.ivint.*` (≥ 1.0.0, from the `auciv*` AUCs). There is no Cav from AUCinf,obs or AUCinf,pred, which include area past the interval. `deg.fluc` is calculated from `cav.last` (or `cav.iv.last` for a single IV bolus interval); see the [Multiple-Dose chapter](multiple-dose.qmd).
 
 ```{r}
 # One row per AUC basis
@@ -461,13 +498,13 @@ as.data.frame(pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_cav_basis))) |>
   select(start, end, PPTESTCD, PPORRES)
 ```
 
-Subject 1's last sample within 0–24 h (12.12 h) is measurable, so `cav.last` and `cav.all` agree. Both divide an AUC that stops at that sample by the full 24 h, which is why they are lower than `cav.int.last` over the same window below (6.08), whose `aucint.last` interpolates to 24 h. Each is requested on its own row because AUClast and AUCall are different bases (see the next paragraph).
+Subject 1's last sample within 0–24 h (12.12 h) is measurable, so `cav.last` and `cav.all` agree. Both divide an AUC that stops at that sample by the full 24 h, which is why they are lower than `cav.int.last` over the same window below (6.08), whose `aucint.last` interpolates to 24 h. Each is requested on its own row because AUClast and AUCall are different bases (see the next paragraph). Requesting `cav.last` or `cav.all` with `end = Inf` warns (`pknca_warning_interval_inconsistent_parameters` and `pknca_warning_cav_infinite_interval`), returns `0`, and marks the row excluded with `"The interval has no finite end"` (and `deg.fluc` returns `NA` with `"The interval has no finite end; Cav is zero"`).
 
 ### Cav over a specific interval (`cav.int.*`)
 
 `cav.int.*` computes the average concentration over the requested interval, without requiring a full dosing-interval design. The numerator is the corresponding `aucint.*` flavor computed over the window; the divisor is always `end − start`.
 
-> **Warning:** because the divisor is always `end − start`, requesting any `cav.int.*` parameter with `end = Inf` divides a finite AUC by infinity and reports 0 — always use a finite `end`.
+> **Finite `end` required:** because `cav.int.*` is derived from `aucint.*`, requesting any `cav.int.*` parameter with `end = Inf` stops with `pknca_error_aucint_infinite_end` — always supply a finite `end`.
 
 | Parameter | Numerator (`aucint.*` flavor over the window) |
 |---|---|
@@ -495,7 +532,7 @@ as.data.frame(o_nca_cav) |>
   select(start, end, PPTESTCD, PPORRES)
 ```
 
-The example requests every flavor in one row to compare them, which mixes the AUClast, AUCall, AUCinf,obs, and AUCinf,pred bases, so `PKNCAdata()` and `pk.nca()` warn (`pknca_warning_interval_inconsistent_parameters`, ≥ 0.13.0; see [Validating intervals](intervals.qmd#validating-intervals)). An analysis would request one basis per interval.
+The example requests every flavor in one row to compare them, which mixes the AUClast, AUCall, AUCinf,obs, and AUCinf,pred bases, so `PKNCAdata()` and `pk.nca()` warn (`pknca_warning_interval_inconsistent_parameters`, ≥ 1.0.0; see [Validating intervals](intervals.qmd#validating-intervals)). An analysis would request one basis per interval.
 
 Over 0–24 h all four flavors integrate the same observed curve, so they coincide. Over 0–48 h they separate: the `.inf` forms extrapolate the tail beyond Tlast with λz (differing from each other only through the observed vs. predicted Clast — nearly identical here), while `.last` and `.all` stop accumulating area at Tlast yet still divide by the full 48 h, which is why their average drops from 6.08 to 3.07 mg/L.
 

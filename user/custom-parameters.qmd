@@ -52,32 +52,34 @@ add.interval.col(
   formula        = NULL,                # LaTeX expression, for documentation
   formula_note   = NULL,                # note on the formula; also the PPANMETH fallback
   tier           = "uncommon",          # "common" or "uncommon"
-  selection      = NULL,                # list(concept=, route=, dosing=, secondary=)
-  historical_names = NULL               # earlier names that still calculate, with a warning
+  selection      = NULL,                # list(concept=, route=, dosing=, dosing_propagates=, secondary=)
+  historical_names = NULL,              # earlier names that still calculate, with a warning
+  by_route       = list()               # route-specific formalsmap and/or depends overrides
 )
 ```
 
 **Key rule:** `FUN` must be a **character string** (the function name), not a function object.
 
-What each argument does, as of PKNCA 0.13.0:
+What each argument does, as of PKNCA 1.0.0:
 
 | Argument | Notes |
 |---|---|
-| `name` | A non-empty string. Names ending in `_ref` and the name `interval_id` are reserved for the reference-interval linkage columns (see [Example 4](#example-4-a-parameter-that-needs-another-interval)) and are an error. |
+| `name` | A non-empty string. Names ending in `_ref` or `_ref_vary` and the name `interval_id` are reserved for the reference-interval linkage columns (see [Example 4](#example-4-a-parameter-that-needs-another-interval)) and are an error. |
 | `FUN` | The calculation function's name, or `NA` for a parameter that is filled in as one column of another parameter's data-frame result, or that only a `FUN_sparse` estimator calculates. |
 | `unit_type` | Required; one of the values listed below. |
-| `desc` | Since 0.13.0, a description longer than 40 characters (the SDTM limit) is still registered but gives a warning. |
+| `desc` | Since 1.0.0, a description longer than 40 characters (the SDTM limit) is still registered but gives a warning. |
 | `formalsmap` | Maps your function's arguments to data, parameters, constants (`I()`), or reference-interval values (`pknca_ref()`); see [below](#the-formalsmap-argument). |
-| `FUN_sparse`, `formalsmap_sparse` (≥ 0.13.0) | A second calculation function used when the data are sparse; see [Example 5](#example-5-a-sparse-only-parameter). |
-| `pptestcd_cdisc`, `pptest_cdisc` (≥ 0.13.0) | The codes used by `as.data.frame(out_format = "cdisc")`. Each is a single string, a list with one element `route` holding a named list by route (`list(route = list(extravascular = "CLF/FO", intravascular = "CLO"))`), or a list of exactly the elements `dense` and `sparse`; anything else is an error. |
-| `formula`, `formula_note` (≥ 0.13.0) | Documentation of the calculation. When the calculation function sets no `"method"` attribute, `formula_note` is reported in the `PPANMETH` column. |
-| `tier`, `selection` (≥ 0.13.0) | Classification used by automatic interval selection and reported by `pknca_parameter_table()`. A custom parameter is `"uncommon"` by default, so it is calculated only when requested by name. |
-| `historical_names` (≥ 0.13.0) | Earlier names of the parameter. Each is registered as an alias that calculates the same value under the old name, and a request for one warns (`pknca_warning_deprecated_parameter`); `pknca_parameter_renames()` lists them. A name may not be a parameter, an earlier name of another parameter, or given twice (`pknca_error_historical_name_conflict`). `NULL` keeps the earlier names the parameter already has. Registering your own parameter under a name that is an earlier name of a PKNCA parameter (for example `"cl.obs"`) replaces the alias for the session, with a `pknca_message_historical_name_replaced` message. |
-| `sparse` | Retired (≥ 0.13.0). `sparse = TRUE` is an error; an explicit `sparse = FALSE` is accepted and does nothing. Register a sparse-only parameter with `FUN = NA` and `FUN_sparse` instead. |
+| `FUN_sparse`, `formalsmap_sparse` (≥ 1.0.0) | A second calculation function used when the data are sparse; see [Example 5](#example-5-a-sparse-only-parameter). |
+| `pptestcd_cdisc`, `pptest_cdisc` (≥ 1.0.0) | The codes used by `as.data.frame(out_format = "cdisc")`. Each is a single string, a list with one element `route` holding a named list by route (`list(route = list(extravascular = "CLF/FO", intravascular = "CLO"))`), or a list of exactly the elements `dense` and `sparse`; anything else is an error. |
+| `formula`, `formula_note` (≥ 1.0.0) | Documentation of the calculation. When the calculation function sets no `"method"` attribute, `formula_note` is reported in the `PPANMETH` column. |
+| `tier`, `selection` (≥ 1.0.0) | Classification used by automatic interval selection and reported by `pknca_parameter_table()`. A custom parameter is `"uncommon"` by default, so it is calculated only when requested by name. Dosing contexts declared in `selection = list(dosing = ...)` propagate automatically to dependent parameters (aborting with `pknca_error_selection_dosing_disjoint` on disjoint declarations); setting `dosing_propagates = FALSE` restricts only where the parameter is reported while still letting downstream parameters compute it. |
+| `historical_names` (≥ 1.0.0) | Earlier names of the parameter. Each is registered as an alias that calculates the same value under the old name, and a request for one warns (`pknca_warning_deprecated_parameter`); `pknca_parameter_renames()` lists them. A name may not be a parameter, an earlier name of another parameter, or given twice (`pknca_error_historical_name_conflict`). `NULL` keeps the earlier names the parameter already has. Registering your own parameter under a name that is an earlier name of a PKNCA parameter (for example `"cl.obs"`) replaces the alias for the session, with a `pknca_message_historical_name_replaced` message. |
+| `by_route` (≥ 1.0.0) | Named list keyed by route classes from `pknca_routes()`, where each entry supplies `formalsmap` and/or `depends` that replace the parameter's defaults for intervals of that route. Not supported when `FUN = NA` (including sparse-only parameters) and may not contain `pknca_ref()`. |
+| `sparse` | Retired (≥ 1.0.0). `sparse = TRUE` is an error; an explicit `sparse = FALSE` is accepted and does nothing. Register a sparse-only parameter with `FUN = NA` and `FUN_sparse` instead. |
 
 ### Available `unit_type` values
 
-`"unitless"`, `"fraction"`, `"%"`, `"count"`, `"time"`, `"inverse_time"`, `"amount"`, `"amount_dose"`, `"amount_time"`, `"conc"`, `"conc_dosenorm"`, `"dose"`, `"volume"`, `"auc"`, `"aumc"`, `"auc_dosenorm"`, `"aumc_dosenorm"`, `"clearance"`, `"renal_clearance"`, `"renal_clearance_dosenorm"`
+`"unitless"`, `"fraction"`, `"%"`, `"count"`, `"time"`, `"inverse_time"`, `"amount"`, `"amount_dose"`, `"amount_time"`, `"conc"`, `"conc_dosenorm"`, `"dose"`, `"volume"`, `"collected_volume"`, `"auc"`, `"aumc"`, `"auc_dosenorm"`, `"aumc_dosenorm"`, `"clearance"`, `"renal_clearance"`
 
 ---
 
@@ -93,13 +95,13 @@ Values available in a `formalsmap` (the full list is in `?add.interval.col`):
 | `"dose"`, `"time.dose"`, `"duration.dose"`, `"route"` | Dose amounts, times, durations, and route for the current interval |
 | `"volume"`, `"duration.conc"` | Sample volume and collection duration (urine and feces) |
 | `"start"`, `"end"` | Interval start and end times on the original time scale (`end` may be `Inf`) |
-| `"time.start"`, `"time.end"` (≥ 0.13.0) | Interval start and end on the scale of `"time"`: 0 and the interval duration. Compare these, not `start` and `end`, with `time`, which starts at 0 at the interval start |
+| `"time.start"`, `"time.end"` (≥ 1.0.0) | Interval start and end on the scale of `"time"`: 0 and the interval duration. Compare these, not `start` and `end`, with `time`, which starts at 0 at the interval start |
 | `"options"` | The `PKNCA.options()` in effect for the calculation |
 | `"conc.group"`, `"time.group"`, `"dose.group"`, ... | The same inputs for the whole group rather than the interval |
-| `"conc.sparse"`, `"time.sparse"`, `"subject"`, ... (≥ 0.13.0) | The pooled individual samples of sparse data (`NULL` for dense data) |
+| `"conc.sparse"`, `"time.sparse"`, `"subject"`, ... (≥ 1.0.0) | The pooled individual samples of sparse data (`NULL` for dense data) |
 | *(any parameter name)* | The computed value of that parameter in the current interval (list it in `depends`) |
-| `I(<value>)` (≥ 0.13.0) | A constant, passed to the function unchanged |
-| `pknca_ref("<parameter>")` (≥ 0.13.0) | The value of that parameter in the reference interval |
+| `I(<value>)` (≥ 1.0.0) | A constant, passed to the function unchanged |
+| `pknca_ref("<parameter>")` (≥ 1.0.0) | The value of that parameter in the reference interval |
 | `NULL` | Drop the argument from the call so that it keeps its default |
 
 If your function argument names **exactly match** PKNCA's standard names, `formalsmap` can be omitted or left empty. An argument whose name matches a registered parameter is filled from that parameter when it is not in the `formalsmap`, so map such an argument to `NULL` if your parameter does not use it.
@@ -148,7 +150,7 @@ as.data.frame(o_nca_er) |>
 
 ## Example 2: computed from raw concentration-time data, with a constant
 
-A parameter that accesses `conc` and `time` directly. PKNCA passes the raw vectors from the concentration data. No `depends` needed. The target time is passed as a constant with `I()` (≥ 0.13.0): without `I()`, `2` would be looked up as a data or parameter name instead of being passed as a value. The same function could be registered again as `c.4h` with `time.out = I(4)`.
+A parameter that accesses `conc` and `time` directly. PKNCA passes the raw vectors from the concentration data. No `depends` needed. The target time is passed as a constant with `I()` (≥ 1.0.0): without `I()`, `2` would be looked up as a data or parameter name instead of being passed as a value. The same function could be registered again as `c.4h` with `time.out = I(4)`.
 
 ```{r}
 # Concentration at a fixed time (interpolated)
@@ -251,7 +253,7 @@ add.interval.col(
 
 These functions return values from `pk.calc.auc.last()`, which carry a `"method"` attribute ("AUC: lin up/log down" with the default `auc.method`); the attribute survives the subtraction and division, so `pk.nca()` reports it in the `PPANMETH` column of these custom parameters too. Return `as.numeric()` of a value if its method should not be reported.
 
-> **Note:** One function *can* populate several output parameters at once by returning a **one-row data frame** whose column names are registered parameter names — `pk.nca()` saves every column of the returned data frame. A data frame whose names and values do not pair up (for example, one with zero rows) is an error naming the function (≥ 0.13.0). This is exactly how `pk.calc.half.life()` populates `half.life`, `lambda.z`, `r.squared`, and the other half-life diagnostics. Each output still needs its own `add.interval.col()` registration: register the function on the primary parameter, and register the other columns with `FUN = NA` plus a `depends` on the primary (`formalsmap` may not be given when `FUN = NA`). The one-function-per-parameter pattern shown above is the simpler option when each output is cheap to compute.
+> **Note:** One function *can* populate several output parameters at once by returning a **one-row data frame** whose column names are registered parameter names — `pk.nca()` saves every column of the returned data frame. A data frame whose names and values do not pair up (for example, one with zero rows) is an error naming the function (≥ 1.0.0). This is exactly how `pk.calc.half.life()` populates `half.life`, `lambda.z`, `r.squared`, and the other half-life diagnostics. Each output still needs its own `add.interval.col()` registration: register the function on the primary parameter, and register the other columns with `FUN = NA` plus a `depends` on the primary (`formalsmap` may not be given when `FUN = NA`). The one-function-per-parameter pattern shown above is the simpler option when each output is cheap to compute.
 
 ```{r}
 o_nca_split <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = data.frame(
@@ -315,7 +317,7 @@ as.data.frame(o_nca_multi) |>
 
 ## Example 4: a parameter that needs another interval
 
-Some parameters compare two intervals — bioavailability, renal clearance, and the built-in `ratio.*` parameters. Wrapping a `formalsmap` value in `pknca_ref()` (≥ 0.13.0) takes that argument from the **reference** interval instead of the current one. The intervals then link the two rows: the reference row gets an `interval_id`, and the row calculating the parameter names it in a `<parameter>_ref` column. Here a custom parameter subtracts the reference interval's `aucint.last` from the current one's:
+Some parameters compare two intervals — bioavailability, renal clearance, and the built-in `ratio.*` parameters. Wrapping a `formalsmap` value in `pknca_ref()` (≥ 1.0.0) takes that argument from the **reference** interval instead of the current one. The intervals then link the two rows: the reference row gets an `interval_id`, and the row calculating the parameter names it in a `<parameter>_ref` column. Here a custom parameter subtracts the reference interval's `aucint.last` from the current one's:
 
 ```{r}
 pk.calc.aucint.change <- function(aucint.last, aucint_reference) {
@@ -356,7 +358,7 @@ A `pknca_ref()` in the `formalsmap` makes the parameter *secondary* (calculated 
 
 ## Example 5: a sparse-only parameter
 
-A parameter registered with `FUN = NA` and a `FUN_sparse` (≥ 0.13.0) is calculated only for sparse data, from the pooled individual samples. `formalsmap_sparse` replaces `formalsmap` for that function and can name the sparse inputs, such as `subject`. (Before 0.13.0 this was `sparse = TRUE`, which is now an error.)
+A parameter registered with `FUN = NA` and a `FUN_sparse` (≥ 1.0.0) is calculated only for sparse data, from the pooled individual samples. `formalsmap_sparse` replaces `formalsmap` for that function and can name the sparse inputs, such as `subject`. (In 0.12.1 this was `sparse = TRUE`, which is now an error.)
 
 ```{r}
 pk.calc.n.subjects <- function(subject) {
@@ -444,10 +446,10 @@ The vignette's [summary section](https://humanpred.github.io/pknca/articles/v80-
 
 - **Registration is session-scoped.** Custom parameters registered with `add.interval.col()` persist for the life of your R session. Re-run registration code in each session (e.g. in your analysis script or package).
 - **`FUN` must be a character string.** Passing a function object causes an error.
-- **`depends` controls evaluation order.** List all parameters your function reads. PKNCA resolves the dependency graph and ensures they are computed before your function is called.
+- **`depends` controls evaluation order.** List all parameters your function reads. PKNCA resolves the dependency graph and ensures they are computed before your function is called. Circular dependencies abort with `pknca_error_interval_cols_dependency_cycle` naming the cycle, and re-registering an existing parameter with updated dependencies re-sorts execution order automatically.
 - **Functions must be in scope** when `pk.nca()` runs. Define them in the global environment or in a package loaded before calling `pk.nca()`.
 - **Keep `desc` to 40 characters or fewer** if the results may go into an SDTM submission; longer descriptions warn.
-- **Give the reason when you return `NA`.** A function that returns `NA` because of missing or unusable data should say why in an `exclude` attribute, as PKNCA's own functions do since 0.13.0; `pk.nca()` moves it into the `exclude` column, together with the reasons of the inputs, each reason once. A function that did not use one of its inputs for a result can name that argument in an `exclude_unused_args` attribute, so the exclusion reasons of that input are not added (see the vignette [Writing PKNCA Parameter Functions](https://humanpred.github.io/pknca/articles/v80-writing-parameter-functions.html)):
+- **Give the reason when you return `NA`.** A function that returns `NA` because of missing or unusable data should say why in an `exclude` attribute, as PKNCA's own functions do since 1.0.0; `pk.nca()` moves it into the `exclude` column, together with the reasons of the inputs, each reason once. A function that did not use one of its inputs for a result can name that argument in an `exclude_unused_args` attribute, so the exclusion reasons of that input are not added (see the vignette [Writing PKNCA Parameter Functions](https://humanpred.github.io/pknca/articles/v80-writing-parameter-functions.html)):
 
   ```r
   pk.calc.my.param <- function(conc, time) {

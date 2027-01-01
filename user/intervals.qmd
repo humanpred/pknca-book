@@ -16,21 +16,21 @@ Intervals tell PKNCA *when* to calculate and *what* to calculate. Every calculat
 
 An interval specification is a plain R `data.frame` with one row per calculation window. Two columns are required:
 
-| Column  | Type    | Meaning                                              |
-|---------|---------|------------------------------------------------------|
-| `start` | numeric | Start of the calculation window (same units as time) |
-| `end`   | numeric | End of the calculation window; use `Inf` for open-ended windows |
+| Column  | Type                | Meaning                                              |
+|---------|---------------------|------------------------------------------------------|
+| `start` | numeric or date-time | Start of the calculation window (same units as time) |
+| `end`   | numeric or date-time | End of the calculation window; use `Inf` for open-ended windows |
 
-Every remaining column is normally a **parameter flag**: its name must match a known PKNCA parameter name and its value must be `TRUE` (calculate) or `FALSE` (skip). Columns set to `FALSE` are simply ignored, so you only need to list the parameters you actually want. The exceptions are:
+Every remaining column is normally a **parameter flag**: its name must match a known PKNCA parameter name and its value must be logical (`TRUE` to calculate or `FALSE` to skip; non-logical flags such as `0`/`1`, character, or factor stop with `pknca_error_interval_col_not_logical`). Columns set to `FALSE` are simply ignored, so you only need to list the parameters you actually want. The exceptions are:
 
 - grouping columns used for matching (see the group-matching section below);
 - the imputation column, which may have any name and is the column that the `impute` argument of `PKNCAdata()` names (see [Imputation columns](#imputation-columns) below and the [Concentration Imputation chapter](imputation.qmd));
-- an `interval_id` column and `<parameter>_ref` columns, which link an interval to a reference interval for secondary parameters such as renal clearance, bioavailability, and ratios (≥ 0.13.0; see the [Secondary Parameters chapter](secondary-parameters.qmd)); and
-- value columns that some parameters read from the interval: `conc_above` (the concentration threshold for `time.above`) and `tau` (the dosing interval for `mrt.md.*` and `vss.md.*`, ≥ 0.13.0; see the [Multiple-Dose and Steady-State chapter](multiple-dose.qmd));
+- an `interval_id` column and `<parameter>_ref` columns, which link an interval to a reference interval for secondary parameters such as renal clearance, bioavailability, and ratios (≥ 1.0.0; see the [Secondary Parameters chapter](secondary-parameters.qmd));
+- value columns that some parameters read from the interval: `conc_above` (the concentration threshold for `time.above`) and `tau` (the dosing interval for `mrt.md.*` and `vss.md.*`, ≥ 1.0.0; see the [Multiple-Dose and Steady-State chapter](multiple-dose.qmd));
 - `interval_time_kind`, which `pk.nca()` adds when it converts [date-time intervals](#date-time-intervals); and
 - columns carried through to the results via the `keep_interval_cols` option.
 
-Any other column is an error (`pknca_error_invalid_interval_columns`) when the intervals are checked by `PKNCAdata(intervals = )`, `set_intervals()`, or `pk.nca()` (≥ 0.13.0; see [Validating intervals](#validating-intervals)).
+Any other column stops with `pknca_error_invalid_interval_columns` when the intervals are checked by `PKNCAdata(intervals = )`, `set_intervals()`, or `pk.nca()` (see [Validating intervals](#validating-intervals)).
 
 ```{r interval-structure}
 # A minimal interval: AUClast over the first 24 hours
@@ -99,7 +99,7 @@ as.data.frame(o_nca_subj) |>
   select(Subject, start, end, PPTESTCD, PPORRES)
 ```
 
-A group without an interval, or without concentration data in an interval (for example, placebo), still gives only a warning when other groups give results. When no group gives any result, or the intervals have no rows (a zero-row table given with `set_intervals()` or assigned to `o_data$intervals`), `pk.nca()` stops with the error `pknca_error_no_results` (≥ 0.13.0) after the per-group warnings. Before, it warned and returned an empty `PKNCAresults` object, which `summary()` could not summarize. Here the only interval is for a subject without data:
+A group without an interval, or without concentration data in an interval (for example, placebo), still gives only a warning when other groups give results. When no group gives any result, or the intervals have no rows (a zero-row table given with `set_intervals()` or assigned to `o_data$intervals`), `pk.nca()` stops with `pknca_error_no_results` (≥ 1.0.0) after the per-group warnings; in 0.12.1 it returned an empty `PKNCAresults` object. Here the only interval is for a subject without data:
 
 ```{r group-matching-no-results}
 tryCatch(
@@ -115,7 +115,7 @@ tryCatch(
 
 ## Default intervals with no `intervals` argument
 
-When you call `PKNCAdata()` without an `intervals` argument, PKNCA generates intervals from the dose times of each group. It finds the dosing regimen, places the intervals (after a single dose, after the first dose, over the last dosing interval at steady state), and asks `pknca_interval_table()` (described [below](#building-intervals)) for the parameters and the imputation that suit each interval (≥ 0.13.0). For a single extravascular dose, as in `Theoph`, every subject gets one interval from the dose to infinity:
+When you call `PKNCAdata()` without an `intervals` argument, PKNCA generates intervals from the dose times of each group. It finds the dosing regimen, places the intervals (after a single dose, after the first dose, over later dosing intervals, and over the last dosing interval at steady state), and asks `pknca_interval_table()` (described [below](#building-intervals)) for the parameters and the imputation that suit each interval (≥ 1.0.0). For a single extravascular dose, as in `Theoph`, every subject gets one interval from the dose to infinity:
 
 ```{r use-default}
 o_dose <- PKNCAdose(
@@ -137,11 +137,11 @@ o_data_default$intervals |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-The row requests `auclast`, `cmax`, `tmax`, `tlag`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`, and its `impute` column holds `start_predose_conc0`, which keeps a concentration measured at the dose time, carries a predose concentration forward when there is none, and imputes 0 otherwise. An intravenous bolus gets an extra row that back-extrapolates `c0` without imputation, multiple-dose data get rows built on the `aucint.*` family, and a sparse design imputes only a zero at a single dose. The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) covers how the regimen is detected, the `auto.interval.tolerance` and `tau.choices` options, and the intervals each design gets.
+The row requests `auclast`, `cmax`, `tmax`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`, and its `impute` column holds `start_predose_conc0`, which keeps a concentration measured at the dose time, carries a predose concentration forward when there is none, and imputes 0 otherwise. A single-dose intravenous bolus requests the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpext.inf.obs`, `aucivpbext.inf.obs`, `cl.iv.inf.obs`) with `c0` on an unimputed row, multiple-dose data get rows built on `aucint.inf.obs`, and sparse designs get the same parameters and default imputation as dense designs. The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) covers how the regimen is detected, the `auto.interval.tolerance` and `tau.choices` options, and the intervals each design gets.
 
 ::: {.callout-note}
-## Changed in 0.13.0
-Before 0.13.0, a single dose got the two rows of the `single.dose.aucs` option instead: `auclast` over 0 to 24 and `cmax`, `tmax`, `half.life`, and `aucinf.obs` over 0 to infinity, with no imputation. The option still exists and is used when `auto.interval.method = "legacy"`:
+## Changed in 1.0.0
+In 0.12.1, a single dose got the two rows of the `single.dose.aucs` option instead: `auclast` over 0 to 24 and `cmax`, `tmax`, `half.life`, and `aucinf.obs` over 0 to infinity, with no imputation. The option still exists and is used when `auto.interval.method = "legacy"`:
 
 ```{r default-legacy}
 o_data_legacy <- PKNCAdata(
@@ -177,7 +177,7 @@ multi_intervals <- data.frame(
 multi_intervals
 ```
 
-PKNCA processes each row separately: the first row restricts data to $t \in [0, 24]$ for the `auclast` calculation, while the second row uses all available data to derive terminal parameters.
+PKNCA processes each row separately: the first row restricts data to $t \in [0, 24]$ for the `auclast` calculation, while the second row uses all available data to derive terminal parameters. When an interval starts after time 0, `pk.nca()` shifts sample and dose times relative to `start` and snaps times within floating-point rounding tolerance of the interval bounds or dosing events so decimal arithmetic (such as `0.1 + 0.2` against `0.3`) matches boundary samples cleanly.
 
 Overlapping intervals are allowed and do not interfere with each other.
 
@@ -221,7 +221,7 @@ For IV infusions, `setDuration()` on the dose object sets the infusion duration,
 
 ## Building intervals with `pknca_interval_table()` {#building-intervals}
 
-`pknca_interval_table()` (≥ 0.13.0) builds an interval specification from a description of the analysis instead of a list of parameter names. Given a start, an end, how often the drug was given (`dosing`), and how (`route`), it chooses the parameters usually reported for that context, the AUC they are built on, and the imputation to calculate them from. It is the function the automatic intervals use, so for a single extravascular dose it returns the same row as the default intervals above:
+`pknca_interval_table()` (≥ 1.0.0) builds an interval specification from a description of the analysis instead of a list of parameter names. Given a start, an end, how often the drug was given (`dosing`), and how (`route`), it chooses the parameters usually reported for that context, the AUC they are built on, and the imputation to calculate them from. It is the function the automatic intervals use, so for a single extravascular dose it returns the same row as the default intervals above:
 
 ```{r interval-table-single}
 pknca_interval_table(start = 0, end = Inf, dosing = "single", route = "extravascular") |>
@@ -233,19 +233,25 @@ The arguments describe the context:
 | Argument | Values | Meaning |
 |---|---|---|
 | `start`, `end` | numbers (vectors allowed) | The interval bounds; vectors give one set of rows per interval |
-| `dosing` | `"single"` (default), `"multiple"`, `"steady_state"` | Given once, repeatedly, or repeatedly at steady state (`pknca_dosing()`) |
+| `dosing` | `"single"` (default), `"first_dose"`, `"multiple"`, `"steady_state"` | Single dose, first dosing interval of a repeated regimen, later repeated dose, or steady state (`pknca_dosing()`) |
 | `route` | `"extravascular"` (default), `"iv_bolus"`, `"iv_infusion"`, `"iv_continuous_infusion"` | How the drug was given (`pknca_routes()`); note these are not the `"intravascular"` spelling of `PKNCAdose()` |
 | `sample_type` | `"spot"` (default), `"interval"` | Samples at a point in time (blood, plasma) or collections over an interval (urine, feces) (`pknca_sample_types()`) |
-| `sparse` | `FALSE` (default), `TRUE` | A sparse design keeps the same parameters but imputes only `start_conc0` at a single dose and nothing otherwise |
+| `sparse` | `FALSE` (default), `TRUE` | A sparse design selects the same parameters and default imputation as a dense design |
 | `tier` | `"common"` (default), `"all"` | The parameters usually reported, or every parameter the context can calculate |
 | `include`, `exclude` | parameter names or concepts | Add to or remove from what the context gives; naming one in both is an error |
-| `impute` | `NULL` (default), a method string, or `NA` | `NULL` chooses the imputation from the context; `NA` uses none |
+| `impute` | `NULL` (default), a method string, or `NA` | `NULL` chooses the imputation from the context; `NA` or `""` uses none; named methods are validated immediately |
 | `preset` | a name from `pknca_presets()` | A named set of the arguments above to start from; explicit arguments override it |
-| `clast_type` | `"obs"` (default), `"pred"` | Extrapolate to infinity from the observed or the predicted last concentration |
-| `auc_type` | `"last"` (default), `"all"` | Build the interval on AUClast (`auclast` or `aucint.last`) or on AUCall (`aucall` or `aucint.all`) and the parameters calculated from it (≥ 0.13.0) |
+| `clast_type` | `"obs"` (default), `"pred"` | Extrapolate to infinity from the observed or the predicted last concentration (swaps observed for predicted parameters in both tiers) |
+| `auc_type` | `"last"` (default), `"all"` | Build the interval on AUClast (`auclast` or `aucint.inf.obs`) or on AUCall (`aucall` or adding `aucint.all`) and the parameters calculated from it |
 | `...` | named values | Columns added to every row, typically the groups the interval applies to |
 
-A single dose is built on AUClast and its extrapolation to infinity; a repeated dose is built on the `aucint.*` family, which interpolates at both interval boundaries, with clearance, volume, and MRT chosen to match. At steady state with the fluctuation parameters added (and a group column given through `...`):
+A single dose is built on AUClast and its extrapolation to infinity; a repeated dose is built on the `aucint.*` family (`aucint.inf.obs` in the common tier), which interpolates at both interval boundaries. Dosing contexts differ in both imputation and parameters:
+
+- `"first_dose"` covers the interval between the first and second doses of a repeated regimen. It uses `start_predose_conc0` imputation and requests `cmax`, `tmax`, `count.conc`, and `aucint.inf.obs`, omitting `ctrough`, `half.life`, and steady-state clearances from reporting (though `half.life` is still computed internally as a dependency of `aucint.inf.obs`).
+- `"multiple"` covers later pre-steady-state dosing intervals, using `start_cmin` imputation and adding `ctrough` and `half.life`.
+- `"steady_state"` uses `start_predose` imputation and adds interval clearances (`cl.int.*`, plus derived volumes in `tier = "all"`). Interval clearances are selected only at steady state so pre-steady-state intervals do not report inflated clearance values; pass `include = "cl.int.inf.obs"` if you need one earlier.
+
+At steady state with the fluctuation parameters added (and a group column given through `...`):
 
 ```{r interval-table-ss}
 pknca_interval_table(
@@ -264,23 +270,23 @@ pknca_interval_table(0, Inf, include = c("mrt", "aumclast"), exclude = "clearanc
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-`auc_type = "all"` builds the interval on AUCall. AUCall itself is not in the `"common"` tier, so name it in `include` to request it; the other parameters follow the basis on their own:
+`auc_type = "all"` replaces `auclast` with `aucall` for a single dose (or adds `aucint.all` alongside `aucint.inf.obs` for a repeated dose) automatically in both tiers, and `clast_type = "pred"` swaps observed-Clast extrapolated parameters for their predicted-Clast counterparts:
 
 ```{r interval-table-aucall}
-pknca_interval_table(0, Inf, auc_type = "all", include = "aucall") |>
+pknca_interval_table(0, Inf, auc_type = "all") |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-An interval that ends at infinity is not given the parameters that need a finite end (an average concentration, which would be zero, or a parameter that applies only to repeated dosing); asking for one of them with `include` gives the warning `pknca_warning_interval_include_finite_end` (≥ 0.13.0).
+An interval that ends at infinity is not given parameters that need a finite end (average concentrations, interval AUCs and AUMCs, or parameters that apply only to repeated dosing); asking for one of them with `include` drops it with `pknca_warning_interval_include_finite_end`.
 
-When an imputed value would become the answer, the parameter is kept out of the imputation by splitting the interval into more than one row. With a chain of imputation methods (such as `"start_predose,start_cmin"`), a parameter is kept out when any method in the chain would make the imputed value its answer (≥ 0.13.0). After an intravenous bolus, `c0` is back-extrapolated in a second row with no imputation, so that an imputed concentration at the dose time cannot become C0:
+When an imputed value would become the answer, the parameter is kept out of the imputation by splitting the interval into more than one row (with a chain such as `"start_predose,start_cmin"`, a parameter is kept out when any method in the chain would make the imputed value its answer). For a single-dose intravenous bolus, `pknca_interval_table()` selects the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpbext.inf.obs`, `aucivpext.inf.obs`, `cl.iv.inf.obs`) and places `c0` (and any parameter depending solely on `c0`) on an unimputed row so an imputed concentration at the dose time cannot become C0:
 
 ```{r interval-table-iv}
 pknca_interval_table(0, Inf, dosing = "single", route = "iv_bolus") |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-`tier = "all"` gives every parameter the context can calculate (`r sum(vapply(pknca_interval_table(0, Inf, tier = "all"), function(v) is.logical(v) && any(v), logical(1)))` parameters for a single extravascular dose, rather than 9), which is a convenient starting point that you can then trim with `interval_remove_param()`.
+`tier = "all"` gives every parameter the context can calculate (`r sum(vapply(pknca_interval_table(0, Inf, tier = "all"), function(v) is.logical(v) && any(v), logical(1)))` parameters for a single extravascular dose, rather than 8), which is a convenient starting point that you can then trim with `interval_remove_param()`.
 
 The table is an ordinary interval data frame, so it goes straight into `PKNCAdata()`. Its `impute` column is read because `impute` defaults to `NA`, which looks for a column named `"impute"`:
 
@@ -308,7 +314,7 @@ pknca_presets()$bioequivalence
 | `steady_state` | `dosing = "steady_state"`, `route = "extravascular"` |
 | `bioequivalence` | single extravascular dose, `include = c("aucall", "clast.obs", "tlast")` |
 | `first_in_human` | single extravascular dose, `include = c("clast.obs", "tlast", "span.ratio")` |
-| `mass_balance` | single extravascular dose, `sample_type = "interval"`, `include = "excretion_rate"` |
+| `mass_balance` | single extravascular dose, `sample_type = "interval"`, `include = c("excretion_rate", "peak_excretion_rate", "peak_time", "last_time")` |
 | `sparse_single_dose` | single extravascular dose, `sparse = TRUE` |
 
 Arguments given directly override the preset, here removing the imputation:
@@ -324,7 +330,7 @@ The [Bioequivalence chapter](bioequivalence.qmd) uses the `bioequivalence` prese
 
 ## How parameters are classified with `pknca_parameter_table()`
 
-`pknca_interval_table()` chooses parameters from a classification of every registered parameter (≥ 0.13.0). `pknca_parameter_table()` shows it: the `concept` a parameter computes, its reporting `tier`, its `sample_type`, whether it is a `sparse` estimator output, `secondary` (needs inputs from more than one profile), or `dose_normalized`, and the comma-separated `route` and `dosing` contexts it applies to.
+`pknca_interval_table()` chooses parameters from a classification of every registered parameter (≥ 1.0.0). `pknca_parameter_table()` shows it: the `concept` a parameter computes, its reporting `tier`, its `sample_type`, whether it is a `sparse` estimator output, `secondary` (needs inputs from more than one profile), or `dose_normalized`, and the comma-separated `route` and `dosing` contexts it applies to.
 
 ```{r param-table}
 pknca_parameter_table(c("auclast", "aucint.last", "cmax", "cl.inf.obs", "ae", "f.inf.obs")) |>
@@ -351,7 +357,7 @@ Secondary parameters (`f.inf.obs`, `clr.inf.obs`, `ratio.*`, and others) are nev
 
 ## Editing intervals {#editing-intervals}
 
-Four functions edit an interval specification (≥ 0.13.0). Each accepts either a data frame of intervals or a `PKNCAdata` object (whose `$intervals` it edits), so you can start from the automatic intervals or from `pknca_interval_table()` and adjust them:
+Four functions edit an interval specification (≥ 1.0.0). Each accepts either a data frame of intervals or a `PKNCAdata` object (whose `$intervals` it edits), so you can start from the automatic intervals or from `pknca_interval_table()` and adjust them:
 
 | Function | What it does | Key arguments |
 |---|---|---|
@@ -391,17 +397,26 @@ interval_add_impute(d_edit2, target_impute = "start_conc0", target_params = "auc
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-Editing a `PKNCAdata` object changes all of its intervals at once. Starting from the automatic `Theoph` intervals, drop `tlag` and `count.conc`, add `aumclast`, and calculate the half-life without the imputed start concentration:
+Editing a `PKNCAdata` object changes all of its intervals at once. Starting from the automatic `Theoph` intervals, drop `count.conc`, add `aumclast`, and calculate the half-life without the imputed start concentration:
 
 ```{r edit-pkncadata}
 o_data_edited <- o_data_default |>
-  interval_remove_param(param = c("tlag", "count.conc")) |>
+  interval_remove_param(param = "count.conc") |>
   interval_add_param(param = "aumclast") |>
   interval_remove_impute(target_impute = "start_predose_conc0", target_params = "half.life")
 
 o_data_edited$intervals |>
   filter(Subject == "1") |>
   select(where(~ !is.logical(.x) || any(.x)))
+```
+
+When an interval is split into rows that differ only in their imputation method, `pk.nca()` automatically keeps the imputation column in the results, `summary()`, `exclude()`, and CDISC `PPGRPID` so each method's results stay distinct (≥ 1.0.0):
+
+```{r edit-impute-split-results}
+o_nca_edited <- pk.nca(o_data_edited)
+as.data.frame(o_nca_edited, filter_requested = TRUE) |>
+  filter(Subject == "1", PPTESTCD %in% c("auclast", "aumclast", "half.life")) |>
+  select(Subject, start, end, impute, PPTESTCD, PPORRES)
 ```
 
 `target_groups` restricts an edit to some groups, here subject 2 only:
@@ -414,15 +429,15 @@ interval_add_impute(d_edit3, target_impute = "start_conc0",
 
 ### Imputation columns {#imputation-columns}
 
-The imputation column of an interval table may have any name (≥ 0.13.0). `PKNCAdata(impute = )` reads it this way:
+The imputation column of an interval table may have any name (≥ 1.0.0). For each row of `intervals`, `PKNCAdata(impute = )` resolves the imputation in this order:
 
-1. If `impute` names a column of the intervals, each row's method comes from that column.
-2. Otherwise, if `impute` is `NA` (the default) and the intervals have a column named `"impute"`, each row's method comes from that column. This is how the automatic intervals and `pknca_interval_table()` carry their imputation.
-3. Otherwise, `impute` is itself the method string for every interval (an `NA` with no `"impute"` column means no imputation).
+1. Read the imputation column first: the column named by `impute` when `impute` matches a column name in `intervals`, otherwise `"impute"` when that column is present. Where a row's value in that column is neither `NA` nor `""`, use it.
+2. Otherwise (no imputation column, or the row's value is `NA` or `""`), when `impute` is a method string (not a column name, and not `NA`, `NULL`, or `""`), fall back to `impute`.
+3. Otherwise, apply no imputation.
 
-`impute = NULL` means the same as the default `NA` (≥ 0.13.0; before, `NULL` stopped `PKNCAdata()` and `NA` could stop `pk.nca()`), and an imputation string with no method in it (`""`, `" "`, or `","`, as the argument or in an imputation column) means no imputation.
+An existing `"impute"` column therefore wins per row over a method string passed to `PKNCAdata(impute = )`, and `impute = ""` does not turn off an existing `"impute"` column (remove the column or set its rows to `NA` instead). `impute = NULL` means the same as `NA`, and blank or separator-only strings (`""`, `" "`, `","`) mean no imputation.
 
-The column must be character (`pknca_error_interval_impute_not_character`), except that a column of only `NA` means no imputation. `get_impute_column()` and `get_impute_method()` apply the same rule, which is useful when you write code around PKNCA objects:
+The column must be character (`pknca_error_interval_impute_not_character`), except that a column of only `NA` is treated as empty. `PKNCAdata()`, `set_intervals()`, `assert_intervals()`, and `pknca_interval_table()` check immediately that every named method exists (`pknca_error_impute_funs_not_found`), so any custom `PKNCA_impute_method_*()` function must be defined beforehand. `get_impute_column()` and `get_impute_method()` apply the same resolution rule, which is useful when you write code around PKNCA objects:
 
 ```{r impute-column}
 d_int_named <- data.frame(
@@ -434,8 +449,13 @@ o_data_named <- PKNCAdata(o_conc, o_dose, intervals = d_int_named, impute = "my_
 get_impute_column(o_data_named$intervals, impute = o_data_named$impute)
 get_impute_method(o_data_named$intervals, impute = o_data_named$impute)
 
-# A method string is not a column
-get_impute_column(d_int_named, impute = "start_conc0")
+# With an "impute" column, non-empty rows win and NA/"" rows fall back to the method argument
+d_int_fallback <- data.frame(
+  start = c(0, 24, 48), end = c(24, 48, 72),
+  auclast = TRUE,
+  impute = c("start_conc0", NA, "")
+)
+get_impute_method(d_int_fallback, impute = "start_predose")
 ```
 
 `interval_add_impute()` and `interval_remove_impute()` edit whichever column the object's `impute` setting names. The methods themselves are described in the [Concentration Imputation chapter](imputation.qmd).
@@ -444,7 +464,7 @@ get_impute_column(d_int_named, impute = "start_conc0")
 
 ## Date-time intervals {#date-time-intervals}
 
-With date-time (POSIXct or Date) concentration and dose times (≥ 0.13.0), `start` and `end` may also be date-times. `pk.nca()` converts each row to numeric time relative to the time reference (the first dose) of the group it applies to. A row that does not name every reference group becomes one row per group, because one clock-time window is a different relative window for each subject. An `end` of `Inf` stays infinite.
+With date-time (POSIXct or Date) concentration and dose times (≥ 1.0.0), `start` and `end` may also be date-times. `pk.nca()` converts each row to numeric time relative to the time reference (the first dose) of the group it applies to. A row that does not name every reference group becomes one row per group, because one clock-time window is a different relative window for each subject. An `end` of `Inf` stays infinite.
 
 ```{r datetime-intervals}
 d_conc_dt <- data.frame(
@@ -480,7 +500,7 @@ Subject B was dosed 25.5 hours after subject A, so the same window starts at −
 
 ## Full parameter catalog
 
-The complete list of calculable parameters is available programmatically via `get.interval.cols()`. Each entry carries a description, the calculation function, unit type, and dependency information. The table below joins in the `concept` and `tier` from `pknca_parameter_table()`:
+The complete list of calculable parameters is available programmatically via `get.interval.cols()`. Each entry carries a short description (`desc`), a standardized display name (`pretty_name`, used for `summary()` column headers; see [Post-Processing](postprocessing.qmd)), the calculation function, unit type, and dependency information. The table below joins in the `concept` and `tier` from `pknca_parameter_table()`:
 
 ```{r param-catalog}
 cols <- get.interval.cols()
@@ -513,7 +533,7 @@ knitr::kable(
 Parameters fall into broad families:
 
 - **AUC / AUMC** — `auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`, `aumclast`, `aumcall`, `aumcinf.*`, the interval-restricted `aucint.*` and `aumcint.*` variants, and `aucabove.*`
-- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, and the average concentrations `cav.last`, `cav.all`, `cav.int.*`, and, for an IV bolus, `cav.iv.*` and `cav.ivint.*` (≥ 0.13.0)
+- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, and the average concentrations `cav.last`, `cav.all`, `cav.int.*`, and, for an IV bolus, `cav.iv.*` and `cav.ivint.*` (≥ 1.0.0)
 - **Time** — `tmax`, `tmin`, `tlast`, `tfirst`, `tlag`, `time.above`
 - **Clearance / volume / MRT** — the `cl.*`, `vz.*`, `vss.*`, `mrt.*`, and `kel.*` families, each in observed, predicted, last, all, interval, and IV forms (for example `cl.inf.obs`, `cl.last`, `cl.int.inf.obs`, `cl.iv.inf.obs`)
 - **Elimination** — `half.life`, `lambda.z`, `lambda.z.n.points`, `span.ratio`, `r.squared`, `adj.r.squared`, `lambda.z.corrxy`, and the Tobit outputs
@@ -521,7 +541,7 @@ Parameters fall into broad families:
 - **Steady-state / multiple-dose** — `deg.fluc`, `swing`, `ptr`, `mrt.md.*`, `vss.md.*`, `mrt.ivmd.*`, `vss.ivmd.*`, `thalf.eff.*`
 - **Secondary (reference interval needed)** — bioavailability `f.inf.obs`, `f.inf.pred`, `f.last`, `f.all`, `f.int.*`, the `ratio.*` family, and the metabolite ratios `mr.*` (see the [Secondary Parameters chapter](secondary-parameters.qmd))
 - **Sparse estimator outputs** — `auclast_se`, `auclast_df`, and the other `_se` and `_df` companions, which arrive with the sparse estimates; the catalog also still lists the deprecated `sparse_*` and `*.sparse.last` names (see the [Sparse Sampling chapter](sparse.qmd))
-- **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aucivint.*` (including `aucivint.inf.obs` and `aucivint.inf.pred`, ≥ 0.13.0), `aumciv*`, `aucivpbext.*`
+- **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aucivint.*` (including `aucivint.inf.obs` and `aucivint.inf.pred`, ≥ 1.0.0), `aumciv*`, `aucivpbext.*`
 - **Dose-normalized** — `auclast.dn`, `cmax.dn`, and other `*.dn` variants
 - **Counts and dose** — `count.conc`, `count.conc.measured`, `totdose`
 
@@ -533,7 +553,7 @@ If a parameter you need is not in the catalog, you can add it — see the [Writi
 
 ## Renamed parameters {#renamed-parameters}
 
-In PKNCA 0.13.0 the parameter names follow one pattern: the suffix names the AUC the parameter is calculated from, as the AUC names do, and words are separated by dots. So `cl.obs` is now `cl.inf.obs` (it is calculated from AUCinf,obs), `aucpext.obs` is `aucpext.inf.obs`, `cav` is `cav.last`, `aucivpbextlast` is `aucivpbext.last`, and `count_conc` is `count.conc`. The `_se` and `_df` suffixes of the sparse estimates, which name a statistic of the parameter, and the `conc_above` interval column, which is an argument, are unchanged. `pknca_parameter_renames()` lists every earlier name with its current name:
+In PKNCA 1.0.0 the parameter names follow one pattern: the suffix names the AUC the parameter is calculated from, as the AUC names do, and words are separated by dots. So `cl.obs` is now `cl.inf.obs` (it is calculated from AUCinf,obs), `aucpext.obs` is `aucpext.inf.obs`, `cav` is `cav.last`, `aucivpbextlast` is `aucivpbext.last`, and `count_conc` is `count.conc`. The `_se` and `_df` suffixes of the sparse estimates, which name a statistic of the parameter, and the `conc_above` interval column, which is an argument, are unchanged. `pknca_parameter_renames()` lists every earlier name with its current name:
 
 ```{r renames}
 d_renames <- pknca_parameter_renames()
@@ -569,7 +589,7 @@ get.parameter.deps("auclast")
 
 This is useful when you plan to modify or exclude a parameter and want to know which downstream parameters depend on it. Dependencies are resolved automatically — you do not need to set dependency flags to `TRUE` manually.
 
-`recursive = TRUE` (≥ 0.13.0) searches in the other direction, answering "what does this parameter need?". It follows each dependency back through the intermediate parameters and returns only what they end at: data inputs such as `conc`, `time`, and `dose`, and the other arguments of the calculation functions, such as `options` (intermediate parameters such as `aucinf.obs` are not listed):
+`recursive = TRUE` (≥ 1.0.0) searches in the other direction, answering "what does this parameter need?". It follows each dependency back through the intermediate parameters and returns only what they end at: data inputs such as `conc`, `time`, and `dose`, and the other arguments of the calculation functions, such as `options` (intermediate parameters such as `aucinf.obs` are not listed):
 
 ```{r param-deps-recursive}
 get.parameter.deps("auclast", recursive = TRUE)
@@ -616,7 +636,15 @@ tryCatch(
 )
 ```
 
-`assert_intervals()` checks a specification against a `PKNCAdata` object, and `set_intervals()` checks it and then stores it in the object. They run whenever intervals are given to `PKNCAdata()`, and `pk.nca()` runs `assert_intervals()` again, so intervals assigned directly to `o_data$intervals` are checked too (≥ 0.13.0). Beyond the checks above, they require that every column is a group column, a parameter, the imputation column, `conc_above`, `tau`, `interval_id`, a `_ref` column, `interval_time_kind`, or listed in `keep_interval_cols`; that every `start` is finite and not missing; and that every `end` is after its `start` (`Inf` is allowed, but not missing, `NaN`, or `-Inf`). The errors name the offending columns or rows:
+`assert_intervals()` checks a specification against a `PKNCAdata` object, and `set_intervals()` checks it and then stores it in the object. They run whenever intervals are given to `PKNCAdata()`, and `pk.nca()` runs `assert_intervals()` again, so intervals assigned directly to `o_data$intervals` are checked too (≥ 1.0.0). Beyond the checks above, they require that:
+
+- every column is a group column, a parameter, the imputation column, `conc_above`, `tau`, `interval_id`, a `_ref` or `_ref_vary` column, `interval_time_kind`, or listed in `keep_interval_cols`;
+- parameter columns are logical (`pknca_error_interval_col_not_logical`) and `start` and `end` are numeric, `difftime`, or date-time (`pknca_error_interval_start_end_not_numeric`);
+- every `start` is finite and not missing, and every `end` is after its `start` (`Inf` is allowed, but not missing, `NaN`, or `-Inf`);
+- every named imputation method exists (`pknca_error_impute_funs_not_found`); and
+- interval AUCs and AUMCs (`aucint.*`, `aumcint.*`, `aucivint.*`, `aumcivint.*`) and parameters derived from them (such as `cl.int.*`, `cav.int.*`, `f.int.*`, `mrt.md.*`) are requested only with a finite `end`; requesting them with `end = Inf` stops with `pknca_error_aucint_infinite_end`, naming the non-interval parameter to use instead (or asking for a finite end).
+
+The errors name the offending columns or rows:
 
 ```{r assert-intervals}
 o_data_check <- PKNCAdata(o_conc, o_dose, intervals = valid_int)
@@ -635,15 +663,17 @@ show_error(set_intervals(o_data_check, data.frame(start = 0, end = 24, auclast =
 show_error(set_intervals(o_data_check, data.frame(start = 0, end = NA_real_, auclast = TRUE)))
 # An end before its start
 show_error(set_intervals(o_data_check, bad_int))
+# An interval AUC with an infinite end
+show_error(set_intervals(o_data_check, data.frame(start = 0, end = Inf, aucint.inf.obs = TRUE)))
 ```
 
 To carry an extra column such as `visit` into the results, list it in the `keep_interval_cols` option instead (see the [Workflow chapter](workflow.qmd)).
 
-`set_intervals()` completes the intervals as `PKNCAdata()` does (≥ 0.13.0): each registered parameter that the table does not name becomes a column that does not request it, so the stored intervals have every parameter column. (Before, `pk.nca()` failed for a table set this way that did not name every parameter.) It also adds rows to the units table that `PKNCAdata()` built for a requested parameter that has none, such as one registered with `add.interval.col()` after the data object was built; a units table given to `PKNCAdata()`, or a built one that was edited, is kept as it is.
+`set_intervals()` completes the intervals as `PKNCAdata()` does (≥ 1.0.0): each registered parameter that the table does not name becomes a column that does not request it, so the stored intervals have every parameter column. It also adds rows to the units table that `PKNCAdata()` built for a requested parameter that has none, such as one registered with `add.interval.col()` after the data object was built; a units table given to `PKNCAdata()`, or a built one that was edited, is kept as it is.
 
-### Parameters on more than one basis (≥ 0.13.0)
+### Parameters on more than one basis (≥ 1.0.0)
 
-Each parameter calculated from an AUC is placed on the AUC basis that `pknca_interval_table()` builds intervals on: single-dose or interval AUCs, AUClast or AUCall, AUCinf,obs or AUCinf,pred. An interval specification whose parameters no single basis holds together gives one warning, `pknca_warning_interval_inconsistent_parameters`, from `PKNCAdata()`, `set_intervals()`, and `pk.nca()`, listing each problem with the number of intervals it affects. It also reports a parameter that needs a finite end (an average concentration, or a parameter that applies only to repeated dosing) in an interval that ends at infinity:
+Each parameter calculated from an AUC is placed on the AUC basis that `pknca_interval_table()` builds intervals on: single-dose or interval AUCs, AUClast or AUCall, AUCinf,obs or AUCinf,pred. An interval specification whose parameters no single basis holds together gives one warning, `pknca_warning_interval_inconsistent_parameters`, from `PKNCAdata()`, `set_intervals()`, and `pk.nca()`, listing each problem with the number of intervals it affects. It also warns when a non-interval-AUC parameter that needs a finite end (such as `cav.last`, `deg.fluc`, or `ctrough`) is requested on an interval ending at infinity (interval AUCs and their derived parameters stop with `pknca_error_aucint_infinite_end` instead):
 
 ```{r inconsistent-basis}
 o_data_mixed <- PKNCAdata(

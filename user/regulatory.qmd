@@ -8,7 +8,7 @@ library(dplyr)
 conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
 ```
 
-PKNCA does not build a complete submission dataset for you, but it comes close: its tidy, long-format result table maps directly onto the CDISC PP (Pharmacokinetic Parameters) domain, and as of version 0.13.0 `as.data.frame(out_format = "cdisc")` translates parameter codes into CDISC standard codes and adds the SDTM time point reference, method, and group identifier columns (see the CDISC output format section below). This page documents that mapping and describes how to prepare outputs for regulatory submissions. For PKNCA's regulator-facing overview, see [PKNCA – an R package for noncompartmental analysis](https://humanpred.github.io/pknca/articles/v31-FDA-introduction.html).
+PKNCA does not build a complete submission dataset for you, but it comes close: its tidy, long-format result table maps directly onto the CDISC PP (Pharmacokinetic Parameters) domain, and as of version 1.0.0 `as.data.frame(out_format = "cdisc")` translates parameter codes into CDISC standard codes and adds the SDTM time point reference, method, and group identifier columns (see the CDISC output format section below). This page documents that mapping and describes how to prepare outputs for regulatory submissions. For PKNCA's regulator-facing overview, see [PKNCA – an R package for noncompartmental analysis](https://humanpred.github.io/pknca/articles/v31-FDA-introduction.html).
 
 ```{r build-result, include=FALSE}
 data("Theoph")
@@ -27,7 +27,7 @@ o_nca <- pk.nca(o_data)
 
 ## CDISC PP domain alignment
 
-The CDISC PP domain stores one parameter value per row, with the parameter code in `PPTESTCD` and the original result in `PPORRES`. With any units table, PKNCA adds the original-unit column `PPORRESU`; when preferred units or custom conversions are requested, it also fills its standardized-result columns, `PPSTRES` and `PPSTRESU` (the corresponding CDISC SDTM variables are `PPSTRESC` (character), `PPSTRESN` (numeric), and `PPSTRESU`). PKNCA's `as.data.frame()` output follows exactly this long-format convention.
+The CDISC PP domain stores one parameter value per row, with the parameter code in `PPTESTCD` and the original result in `PPORRES`. With units, PKNCA adds the original-unit column `PPORRESU` and, whenever any unit conversion applies (automatic standardization, preferred units, or custom conversions), its standardized-result columns `PPSTRES` and `PPSTRESU` (the corresponding CDISC SDTM variables are `PPSTRESC` (character), `PPSTRESN` (numeric), and `PPSTRESU`). PKNCA's `as.data.frame()` output follows exactly this long-format convention.
 
 ```{r result-columns}
 df <- as.data.frame(o_nca)
@@ -40,13 +40,13 @@ The columns map to CDISC PP variables as follows:
 |--------------|-------------------|--------------------------------------------------------|
 | `PPTESTCD`   | `PPTESTCD`        | PKNCA parameter name (`auclast`); translated to the CDISC code (`AUCLST`) by `out_format = "cdisc"` |
 | `PPORRES`    | `PPORRES`         | Original numeric result (character in CDISC; numeric here) |
-| `PPANMETH`   | `PPANMETH`        | Analysis method (≥ 0.13.0): imputation and the AUC and half-life methods used |
+| `PPANMETH`   | `PPANMETH`        | Analysis method (≥ 1.0.0): imputation and the AUC and half-life methods used |
 | `start`      | —                 | Interval start, relative to the first dose; `out_format = "cdisc"` adds `PPSTINT` relative to the dose that starts the interval |
 | `end`        | —                 | Interval end, relative to the first dose; `out_format = "cdisc"` adds `PPENINT` |
 | `exclude`    | `PPSTAT` / `PPREASND` (or a supplemental qualifier) | Non-`NA` string gives the exclusion reason |
 | Grouping columns (`Subject`, etc.) | `USUBJID`, `PPCAT` | Pass through unchanged |
 
-The `PPORRESU` column is added whenever the data have units: either unit arguments (`concu`, `timeu`, `doseu`, ...) given to `PKNCAconc()` and `PKNCAdose()`, from which `PKNCAdata()` builds the units table automatically (≥ 0.13.0), or a table from `pknca_units_table()` passed to `PKNCAdata()`. `PPSTRES` and `PPSTRESU` are added only when the units table requests preferred units (`concu_pref`, `timeu_pref`, ...) or custom conversions. Without units, `PPORRES` carries the raw numeric value and unit derivation must be done externally. For the full units workflow, see the [Units chapter](units.qmd) and [Unit Assignment and Conversion with PKNCA](https://humanpred.github.io/pknca/articles/v07-unit-conversion.html).
+The `PPORRESU` column is added whenever the data have units: either unit arguments (`concu`, `timeu`, `doseu`, ...) given to `PKNCAconc()` and `PKNCAdose()`, from which `PKNCAdata()` builds the units table automatically (≥ 1.0.0), or a table from `pknca_units_table()` passed to `PKNCAdata()`. By default (`PKNCA.options(auto_convert_units = TRUE)`), PKNCA automatically standardizes volumes to `"L"` (or `"mL/kg"` for per-kg doses), clearances to `"L/<time>"` (or `"mL/kg/<time>"`), renal clearances to `"L/<time>"`, `volpk` to `"L"`, and `fe` to `"fraction"`, so `PPSTRES` and `PPSTRESU` are populated whenever any automatic, preferred-unit, or custom conversion applies (set `PKNCA.options(auto_convert_units = FALSE)` or `auto_convert = FALSE` to restore 0.12.1 behavior without automatic conversions). Without units, `PPORRES` carries the raw numeric value and unit derivation must be done externally. For the full units workflow, see the [Units chapter](units.qmd) and [Unit Assignment and Conversion with PKNCA](https://humanpred.github.io/pknca/articles/v07-unit-conversion.html).
 
 ```{r result-head}
 head(df, 10)
@@ -97,7 +97,7 @@ The result is in tidy long format: one row per subject per parameter per interva
 
 ---
 
-## CDISC output format (≥ 0.13.0)
+## CDISC output format (≥ 1.0.0)
 
 The long-format extraction above keeps PKNCA's own parameter codes in `PPTESTCD` — `auclast`, `cmax`, `lambda.z`, and so on. For submission datasets, `as.data.frame(out_format = "cdisc")` translates them and adds the SDTM PP columns that PKNCA can fill:
 
@@ -129,9 +129,9 @@ as.data.frame(o_nca_aucint, out_format = "cdisc", filter_requested = TRUE) |>
   select(pknca_parameter, PPTESTCD, PPORRES, PPANMETH)
 ```
 
-Route-dependent parameters resolve to the code for the route recorded in the dose data: `cl.inf.obs` is `CLFO` ("Total CL Obs by F") after an extravascular dose and `CLO` ("Total CL Obs") after an intravascular one. The same applies to the volume and MRT parameters.
+Route-dependent parameters resolve to the code for the route recorded in the dose data: `cl.inf.obs` is `CLFO` ("Total CL Obs by F") after an extravascular dose and `CLO` ("Total CL Obs") after an intravascular one. The same applies to the volume and MRT parameters. Ratio (`ratio.*`) and metabolite-to-parent ratio (`mr.*`) parameters map to published CDISC ratio codes (`RACMAX`, `RAAUCLST`, `RAAUCIFO`, `RAAUCINT`, etc.) across 32 of their 38 base parameters; the remaining 6 bases with no CDISC ratio term keep their PKNCA name (see [Secondary Parameters](secondary-parameters.qmd)).
 
-`pknca_cdisc_codes()` (≥ 0.13.0) lists every registered code, one row per route or dense/sparse variant, generated from the parameter registry at call time (so it includes parameters registered by other packages):
+`pknca_cdisc_codes()` (≥ 1.0.0) lists every registered code, one row per route or dense/sparse variant, generated from the parameter registry at call time (so it includes parameters registered by other packages):
 
 ```{r cdisc-codes}
 d_codes <- pknca_cdisc_codes()
@@ -140,19 +140,19 @@ d_codes |>
   filter(parameter %in% c("auclast", "aucint.last", "aucint.inf.obs", "cl.inf.obs", "count.conc"))
 ```
 
-The `in_ct` column says whether each code is a term of the CDISC PKPARMCD codelist. It is checked against the cdiscdata package (a suggested dependency, ≥ 0.2.0); when cdiscdata is not installed, `in_ct` is `NA` for every row, with a message. A parameter with no CDISC equivalent has a sponsor-defined code. Among the `"common"` tier parameters, those are the ones whose `in_ct` is not `TRUE`:
+The `in_ct` column says whether each code is a term of the CDISC PKPARMCD codelist. It is checked against the cdiscdata package (a suggested dependency, ≥ 0.2.0); when cdiscdata is not installed, `in_ct` is `NA` for every row, with a message. A parameter with no CDISC equivalent has a sponsor-defined code. Among the `"common"` tier parameters, three have no CDISC PP parameter code (with `cdiscdata` installed, `filter(d_codes, tier == "common", !in_ct)` selects these three rows):
 
 ```{r cdisc-codes-sponsor}
 d_codes |>
-  filter(tier == "common", !in_ct %in% TRUE) |>
+  filter(parameter %in% c("count.conc", "cl.int.inf.obs", "cl.ivint.inf.obs")) |>
   select(parameter, pptestcd_cdisc, pptest_cdisc, in_ct)
 ```
 
-`count.conc` and `cl.int.inf.obs` have no CDISC PP parameter code, so they carry the sponsor-defined codes `CNTCONC` and `CLIO`; every other `"common"` tier parameter has a real PKPARMCD code.
+`count.conc`, `cl.int.inf.obs`, and `cl.ivint.inf.obs` carry the sponsor-defined codes `CNTCONC`, `CLIO`, and `CLWO`; every other `"common"` tier parameter has a real PKPARMCD code.
 
 ### The method column (`PPANMETH`)
 
-Every `pk.nca()` result has a `PPANMETH` column (≥ 0.13.0) describing the analysis methods used for that parameter: the imputation, the AUC integration method, and, for `aucint` and `aumcint` parameters, whether the calculation was dose-aware and how the region after Tlast was handled (in the example above, `Extrapolation: AUClast` for `aucint.last`, which stops at Tlast, and `Extrapolation: half-life` for `aucint.inf.obs`). A parameter with no method of its own, such as `cmax`, shows only the imputation, or nothing when no imputation was used. When a calculation function sets no method at run time, `PPANMETH` falls back to the parameter's registered `formula_note`.
+Every `pk.nca()` result has a `PPANMETH` column (≥ 1.0.0) describing the analysis methods used for that parameter: the imputation, the AUC integration method, and, for `aucint` and `aumcint` parameters, whether the calculation was dose-aware and how the region after Tlast was handled (in the example above, `Extrapolation: AUClast` for `aucint.last`, which stops at Tlast, and `Extrapolation: half-life` for `aucint.inf.obs`). A parameter with no method of its own, such as `cmax`, shows only the imputation, or nothing when no imputation was used. When a calculation function sets no method at run time, `PPANMETH` falls back to the parameter's registered `formula_note`.
 
 ### Time point references
 
@@ -194,6 +194,22 @@ as.data.frame(pk.nca(o_data_xover), out_format = "cdisc") |>
 ```
 
 Within each subject and period, the intervals are numbered from 1 by start and then end, and every parameter of one interval shares the number. The number is written with at least two digits (more when needed) so that the text sorts in time order. `grpid_cols = character()` in `as.data.frame()` gives the interval-only identifier regardless of the `PKNCAdata()` default.
+
+When an interval is split into rows that differ only in their imputation method (such as an unimputed row alongside an imputed row over the same window), the results keep the imputation column automatically so `summary()`, `exclude()`, and `PPGRPID` treat each method's rows as distinct intervals:
+
+```{r cdisc-grpid-impute}
+d_iv_split <- data.frame(
+  start   = 0,
+  end     = Inf,
+  impute  = c(NA, "start_conc0"),
+  cmax    = c(TRUE, FALSE),
+  auclast = c(FALSE, TRUE)
+)
+o_nca_split <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_iv_split))
+as.data.frame(o_nca_split, out_format = "cdisc", filter_requested = TRUE) |>
+  filter(Subject == "1") |>
+  select(Subject, start, end, impute, pknca_parameter, PPTESTCD, PPGRPID)
+```
 
 ### Codes for custom parameters
 
@@ -280,23 +296,17 @@ Together, `PKNCA.options()`, `sessionInfo()`, and `renv` provide the three layer
 
 ### Provenance of results
 
-PKNCA objects carry a provenance record (a hash of the object, the creation time, and the R and PKNCA versions), and `checkProvenance()` confirms that an object is unchanged since PKNCA created it:
+PKNCA objects carry a `"provenance"` attribute (set by `addProvenance()`) recording the creation date/time, `sessionInfo()`, and `Sys.info()`:
 
 ```{r provenance}
-checkProvenance(o_nca)
+attr(o_nca, "provenance")
 ```
 
-A `PKNCAresults` object changed after the run by `filter()`, `mutate()`, `group_by()`, `ungroup()`, the joins, `exclude()`, or `normalize()` no longer vouches for itself (≥ 0.13.0): its provenance becomes a marker such as `"filtered from <hash>"` and `checkProvenance()` returns `FALSE`. A call that leaves the object identical keeps its provenance.
-
-```{r provenance-modified}
-checkProvenance(o_nca_excl)
-```
-
-For a submission, keep the unmodified `PKNCAresults` object with the analysis outputs, so that the reported numbers can be traced to an intact run, and record the exclusions applied to it in the analysis script.
+Applying unit conversions to a `PKNCAresults` object preserves its existing provenance rather than creating a new one. `checkProvenance()` is defunct in PKNCA 1.0.0 because provenance no longer stores an object hash; rely on script reproducibility (`PKNCA.options()`, `sessionInfo()`, and `renv`) to verify that reported numbers reproduce from source data.
 
 
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame.PKNCAresults()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [pknca_cdisc_codes()](https://humanpred.github.io/pknca/reference/pknca_cdisc_codes.html) · [add.interval.col()](https://humanpred.github.io/pknca/reference/add.interval.col.html) · [checkProvenance()](https://humanpred.github.io/pknca/reference/checkProvenance.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_*()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame.PKNCAresults()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [pknca_cdisc_codes()](https://humanpred.github.io/pknca/reference/pknca_cdisc_codes.html) · [add.interval.col()](https://humanpred.github.io/pknca/reference/add.interval.col.html) · [addProvenance()](https://humanpred.github.io/pknca/reference/addProvenance.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_*()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
 :::

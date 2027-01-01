@@ -185,7 +185,7 @@ cat("Difference:             ", round(manual_auclast - pknca_lin, 6), "\n")
 
 ### Comparing a direct calculation in a test
 
-A `pk.calc.*()` function called directly returns its value with attributes that `pk.nca()` moves into the results (≥ 0.13.0): the AUC and AUMC functions (and `pk.calc.half.life()` with manually selected points) attach the method that becomes `PPANMETH`, and a function that returns `NA` because of missing or unusable data attaches the reason that becomes the `exclude` column. The attributes carry through arithmetic, so a test that compares a direct result with a bare number by `identical()`, `testthat::expect_equal()`, or `isTRUE(all.equal())` fails on them; compare `as.numeric()` of the result, or use `ignore_attr = TRUE`:
+A `pk.calc.*()` function called directly returns its value with attributes that `pk.nca()` moves into the results (≥ 1.0.0): the AUC and AUMC functions (and `pk.calc.half.life()` with manually selected points) attach the method that becomes `PPANMETH`, and a function that returns `NA` because of missing or unusable data attaches the reason that becomes the `exclude` column (with a warning when all concentrations are missing). The attributes carry through arithmetic, so a test that compares a direct result with a bare number by `identical()`, `testthat::expect_equal()`, or `isTRUE(all.equal())` fails on them; compare `as.numeric()` of the result, or use `ignore_attr = TRUE`:
 
 ```{r direct-attributes}
 x_auc <- pk.calc.auc.last(conc = s1$conc, time = s1$Time, method = "linear")
@@ -207,7 +207,7 @@ To confirm the current global method:
 PKNCA.options("auc.method")
 ```
 
-### Recording how each value was calculated (≥ 0.13.0)
+### Recording how each value was calculated (≥ 1.0.0)
 
 Each result row also records its calculation method in the `PPANMETH` column, so a validation report can show which rule produced each value:
 

@@ -55,7 +55,7 @@ For each item, classify it:
 |---|---|
 | New NCA parameter | new `add.interval.col()` entry |
 | New option | new key in `PKNCA.options()` |
-| New function | e.g. `be_assess()` in 0.13.0 |
+| New function | e.g. `be_assess()` in 1.0.0 |
 | Changed behavior | existing function works differently |
 | Bug fix | may invalidate an existing example |
 
@@ -102,9 +102,9 @@ as.data.frame(o_nca) |>
 
 **Known gotchas:**
 
-- **Tobit half-life** — set `lloq` on `PKNCAconc()`; in PKNCA ≥ 0.13.0 it is passed through to `pk.calc.half.life()` automatically, so the full `pk.nca()` pipeline works with `options = list(hl_method = "tobit")`. (Older versions required calling `pk.calc.half.life()` directly.)
+- **Tobit half-life** — set `lloq` on `PKNCAconc()`; in PKNCA ≥ 1.0.0 it is passed through to `pk.calc.half.life()` automatically, so the full `pk.nca()` pipeline works with `options = list(hl_method = "tobit")`. (Older versions required calling `pk.calc.half.life()` directly.)
 - **Sparse parameters** — use the standard names (`auclast`, `aucinf.obs`, …); with `PKNCAconc(sparse = TRUE)` their `_se` and `_df` companions are calculated with them. The `sparse_*` names are deprecated.
-- **Tobit with imputation** — the LLOQ is carried onto an observation added by imputation (PKNCA ≥ 0.13.0), so `hl_method = "tobit"` works with `impute = "start_conc0"`.
+- **Tobit with imputation** — the LLOQ is carried onto an observation added by imputation (PKNCA ≥ 1.0.0), so `hl_method = "tobit"` works with `impute = "start_conc0"`.
 - **Parameter names** — use the current names (`cl.inf.obs`, `aucpext.inf.obs`, `cav.last`, `count.conc`, ...); an earlier name still calculates but warns once per session. `pknca_parameter_renames()` lists them; the `_ref` pointer of a renamed parameter takes the current name too (`clr.inf.obs_ref`).
 - **Mixed AUC bases** — an interval that requests parameters on more than one AUC basis (for example `cl.inf.obs` with `cl.inf.pred`) warns with `pknca_warning_interval_inconsistent_parameters`; when an example does this on purpose, say so in the text.
 - **Direct `pk.calc.*()` results** — they carry `"method"` and `"exclude"` attributes; compare `as.numeric()` of them with a number.

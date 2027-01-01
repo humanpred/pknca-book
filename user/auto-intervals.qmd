@@ -8,26 +8,27 @@ library(dplyr)
 conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
 ```
 
-## When PKNCA chooses the intervals (≥ 0.13.0)
+## When PKNCA chooses the intervals
 
 If `PKNCAdata()` is given no `intervals`, it builds them for each group from the concentration and dose times with `choose.auc.intervals()`. This chapter covers how those intervals are chosen, how the dosing interval (τ) is found from the dose times, and the warnings PKNCA gives when the dosing does not follow a clean pattern. To write intervals yourself, see [Intervals](intervals.qmd); the package vignette [Selection of Calculation Intervals](https://humanpred.github.io/pknca/articles/v03-selection-of-calculation-intervals.html) gives the same rules in reference form.
 
-In PKNCA 0.13.0 the parameters in each generated interval come from `pknca_interval_table()`, which picks the parameters and the imputation that suit the interval's context. The `auto.interval.method` option names this approach `"builder"` (the default). There are three contexts:
+The parameters and imputation in each generated interval come from `pknca_interval_table()` (≥ 1.0.0), selected by the default `auto.interval.method = "builder"`. There are four dosing contexts (`pknca_dosing()`):
 
-| Context | When | Imputation | AUC family |
+| Context | When | Imputation | Default AUC |
 |---|---|---|---|
-| Single dose | One dose, or a dose followed by a washout | `start_predose_conc0` | `auclast`, `aucinf.obs` |
-| Dosing interval | Between two doses whose samples run up to the next dose | `start_cmin` | `aucint.last`, `aucint.inf.obs` |
-| Steady state | One τ after the last dose | `start_predose` | `aucint.last`, `aucint.inf.obs` |
+| Single dose (`"single"`) | One dose, or a dose followed by a washout | `start_predose_conc0` | `auclast`, `aucinf.obs` |
+| First dose (`"first_dose"`) | First recorded dose of a repeated regimen, up to the next dose | `start_predose_conc0` | `aucint.inf.obs` |
+| Dosing interval (`"multiple"`) | Later dosing interval between two doses before the last dose | `start_cmin` | `aucint.inf.obs` |
+| Steady state (`"steady_state"`) | One τ after the last dose (or end of a regimen segment) | `start_predose` | `aucint.inf.obs` |
 
-A sparse design imputes nothing except a zero at the start of a single dose (see [Sparse Sampling](sparse.qmd)). The imputation methods themselves are described in [Imputation](imputation.qmd).
+Even when recording starts mid-regimen, the first recorded dose is still treated as `"first_dose"`. Sparse designs get the same parameters and default imputation as dense designs, and `PKNCAdata()` generates intervals for sparse data automatically when `intervals` is omitted (see [Sparse Sampling](sparse.qmd)). The imputation methods themselves are described in [Imputation](imputation.qmd).
 
 The rules, applied group by group, are:
 
 - A group with no dose times gives no intervals (`pknca_warning_no_dose_times_for_group`).
 - A single dose with any sample after it gives one interval from the dose to infinity.
-- Two consecutive doses with a sample at each dose time and at least one sample between them give an interval between them. It is a dosing interval when the samples run up to the next dose, and a single-dose profile when they stop partway, leaving a washout.
-- For the last dose, τ is found with `find.tau()`. If a sample ends it, an interval one τ long is generated as a steady-state interval. It starts at the first dose of the last complete dosing cycle, so it never contains a dose that was not recorded. If samples continue past it, `half.life` is calculated from the last dose to infinity. If the last dose gets neither, its profile is calculated to infinity as a single dose.
+- Two consecutive doses with a sample at each dose time and at least one sample between them give an interval between them. It is a dosing interval when the samples run up to the next dose (`"first_dose"` for the first recorded dose, `"multiple"` for later doses), and a single-dose profile when they stop partway, leaving a washout.
+- For the last dose, τ is found with `find.tau()`. If a sample ends it, an interval one τ long is generated as a steady-state interval (which adds `cl.int.inf.obs`, omitted on pre-steady-state dosing intervals). It starts at the first dose of the last complete dosing cycle, so it never contains a dose that was not recorded. If samples continue past it, `half.life` is calculated from the last dose to infinity. If the last dose gets neither, its profile is calculated to infinity as a single dose.
 - When the dose times change regimen, the intervals are chosen segment by segment instead (see [A change of regimen](#a-change-of-regimen)).
 
 Two helpers keep the examples short. `show_intervals()` collapses the logical parameter columns of an interval specification into one `parameters` column. The specification itself has a column for every registered parameter. `conc_1cpt()` simulates one-compartment oral concentrations for any set of dose times:
@@ -72,16 +73,16 @@ o_data_theoph <- PKNCAdata(o_conc_theoph, o_dose_theoph)
 show_intervals(o_data_theoph$intervals) |> head(3)
 ```
 
-Each subject gets one interval from the dose to infinity. That interval requests `auclast`, `aucinf.obs`, `cmax`, `tmax`, `tlag`, `half.life`, `aucpext.inf.obs`, `cl.inf.obs`, and `count.conc`, with `start_predose_conc0` imputation. That imputation carries a predose sample to the dose time, or imputes a concentration of 0 there if there is none.
+Each subject gets one interval from the dose to infinity. That interval requests `auclast`, `aucinf.obs`, `cmax`, `tmax`, `half.life`, `aucpext.inf.obs`, `cl.inf.obs`, and `count.conc`, with `start_predose_conc0` imputation. That imputation carries a predose sample to the dose time, or imputes a concentration of 0 there if there is none.
 
 ::: {.callout-important}
-## Default results changed in 0.13.0
+## Default results changed in 1.0.0
 
-Before 0.13.0, single-dose data got two automatic intervals, AUClast over 0 to 24 and a 0 to infinity interval, with no imputation. Now:
+In 0.12.1, single-dose data got two automatic intervals, AUClast over 0 to 24 and a 0 to infinity interval, with no imputation. Now:
 
 - There is no separate 0 to 24 AUClast, so the interval no longer assumes that time is in hours.
 - **AUC values change when no sample sits at the dose time.** The concentration at the dose is now imputed, so AUClast is integrated from the dose instead of from the first sample.
-- The default parameters gain `tlag`, `count.conc`, `aucpext.inf.obs`, and `cl.inf.obs`.
+- The default parameters gain `count.conc`, `aucpext.inf.obs`, and `cl.inf.obs`.
 :::
 
 ### Going back to the legacy parameter lists
@@ -122,8 +123,8 @@ show_intervals(o_data_qd$intervals)
 
 Each subject gets three intervals:
 
-- **0 to 24**, the first dosing interval: the samples at 0 and 24 bound it and the samples between run up to the next dose. It is a dosing interval with `start_cmin` imputation and the `aucint.*` parameters.
-- **144 to 168**, one τ after the last dose: `find.tau()` finds τ = 24 from the dose times, and the sample at 168 ends the interval. It is a steady-state interval with `start_predose` imputation.
+- **0 to 24**, the first dosing interval (`"first_dose"`): the samples at 0 and 24 bound it and the samples between run up to the next dose. It uses `start_predose_conc0` imputation and requests `cmax`, `tmax`, `count.conc`, and `aucint.inf.obs` (omitting `ctrough`, `half.life`, and `cl.int.inf.obs` from reporting, though `half.life` is still computed internally for `aucint.inf.obs`).
+- **144 to 168**, one τ after the last dose: `find.tau()` finds τ = 24 from the dose times, and the sample at 168 ends the interval. It is a `"steady_state"` interval with `start_predose` imputation, adding `ctrough`, `half.life`, and `cl.int.inf.obs`.
 - **144 to infinity**, with only `half.life`, because the samples at 192 and 216 continue past τ.
 
 There is no interval for 24 to 48 and so on, because nothing was sampled between those troughs.
@@ -132,12 +133,12 @@ There is no interval for 24 to 48 and so on, because nothing was sampled between
 o_nca_qd <- pk.nca(o_data_qd)
 
 as.data.frame(o_nca_qd) |>
-  filter(PPTESTCD %in% c("aucint.last", "cmax", "cl.int.inf.obs", "half.life")) |>
+  filter(PPTESTCD %in% c("aucint.inf.obs", "cmax", "cl.int.inf.obs", "half.life")) |>
   select(ID, start, end, PPTESTCD, PPORRES) |>
   tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES)
 ```
 
-The steady-state clearance from the 144 to 168 hour interval is close to the simulated values (1 L/h for subject 1 and 0.7 L/h for subject 2). The same parameter over the first dosing interval is higher, because the first interval has not accumulated to steady state.
+The steady-state clearance from the 144 to 168 hour interval (1.01 L/h for subject 1 and 0.704 L/h for subject 2) is close to the simulated values (1.0 and 0.7 L/h). Clearance is omitted on the 0 to 24 hour first-dose interval because pre-steady-state dosing intervals have not accumulated to steady state and would overestimate clearance; `half.life` still appears on 0 to 24 hours in `as.data.frame()` because `aucint.inf.obs` calculates it as an internal dependency.
 
 ### Adding parameters to a generated interval
 
@@ -212,7 +213,7 @@ find.tau(c(0, 1, 2, 3), timeu = "day")
 Inside `PKNCAdata()` and `pk.nca()`, the unit is the `timeu` given to `PKNCAconc()` (see [Units](units.qmd)). How other units are handled:
 
 - **Unit that cannot be converted to hours:** `find.tau()` and `find.dose.regimen()` stop with `pknca_error_regimen_time_unit`. `PKNCAdata()` uses the dose times alone instead. `timeu = NA` asks for the dose times alone explicitly.
-- **Units package not installed:** a unit other than `"hr"` gives a `pknca_message_tau_units_fallback` message, once for each group, and the interval found in the dose times is used. Results for data in other units can therefore differ between installations with and without the units package.
+- **Units package not installed (or older than 1.1-0):** base-R `difftime` units (`"secs"`, `"mins"`, `"hours"`, `"days"`, `"weeks"`) and common spellings (`"s"`, `"hr"`, `"h"`, `"day"`, `"wk"`, etc.) still convert to hours and match nominal intervals. Any other time unit gives a `pknca_message_tau_units_fallback` message once per group and uses the interval found in the dose times.
 
 ### Restricting the choices with `tau.choices`
 
@@ -258,7 +259,7 @@ choose.auc.intervals(c(samples_last, 71.5), doses_offtime) |>
   show_intervals()
 ```
 
-The steady-state interval starts at the last dose (47.8) and runs one nominal τ (24 hours) to 71.8. An interval for the last dose never contains a later recorded dose. Before 0.13.0 this design gave 24.3 to 48.3, which contains the dose at 47.8.
+The steady-state interval starts at the last dose (47.8) and runs one nominal τ (24 hours) to 71.8. An interval for the last dose never contains a later recorded dose; in 0.12.1 this design gave 24.3 to 48.3, which contained the dose at 47.8.
 
 The tolerance for matching a sample to the end of an interval only reaches **backward**. A trough drawn at 72.0, after the 71.8 end, does not end the interval. So the last dose is calculated to infinity as a single-dose profile instead:
 
@@ -343,13 +344,15 @@ choose.auc.intervals(
   show_intervals()
 ```
 
-Before 0.13.0 this gave one AUClast that spanned the washout.
+In 0.12.1 this gave one AUClast that spanned the washout.
 
 ---
 
-## Intravenous bolus
+## Intravenous dosing
 
-`PKNCAdata()` passes the route recorded with the doses to `choose.auc.intervals()` through its `route` argument. For an IV bolus, PKNCA adds a second row with the same start and end that requests `c0`, the concentration back-extrapolated to the dose time, without imputation. Indomethacin was given as an IV bolus:
+`PKNCAdata()` uses the route and duration recorded in `PKNCAdose()` to choose each interval's parameters.
+
+For a single-dose **IV bolus** (intravascular route with duration 0 or omitted), PKNCA selects the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpext.inf.obs`, `aucivpbext.inf.obs`, and `cl.iv.inf.obs`) alongside `cmax`, `tmax`, `count.conc`, and `half.life` on the imputed row, and places `c0` on a separate unimputed row so an imputed start concentration cannot become C0. Indomethacin was given as a single IV bolus:
 
 ```{r}
 d_conc_indo <- as.data.frame(datasets::Indometh)
@@ -362,14 +365,35 @@ o_data_indo <- PKNCAdata(
 show_intervals(o_data_indo$intervals) |> head(2)
 
 pk.nca(o_data_indo) |>
-  as.data.frame() |>
-  filter(Subject == 1, PPTESTCD %in% c("c0", "auclast", "aucinf.obs", "cl.inf.obs")) |>
-  select(Subject, start, end, PPTESTCD, PPORRES, PPANMETH)
+  as.data.frame(filter_requested = TRUE) |>
+  filter(Subject == 1,
+         PPTESTCD %in% c("c0", "aucivlast", "aucivinf.obs",
+                         "aucivpext.inf.obs", "cl.iv.inf.obs")) |>
+  select(Subject, start, end, impute, PPTESTCD, PPORRES, PPANMETH)
 ```
 
-The main row keeps `start_predose_conc0` imputation. So `auclast` and `aucinf.obs` start from an imputed concentration of 0 at the dose, not from `c0`. The IV-specific AUCs that start from `c0` (`aucivlast`, `aucivinf.obs`) are covered in [Intravascular Dosing](intravascular.qmd); request them in your own intervals when the bolus AUC is what you need.
+Because the `[0, Inf]` interval is split into rows with different imputation settings, `pk.nca()` keeps the `impute` column in the results and `summary()` so the unimputed `c0` row and the imputed row stay distinct. See [Intravascular Dosing](intravascular.qmd) for how `c0` and the single-dose IV bolus parameters are calculated (including why `aucivpbext.inf.obs` is `NA` when no time-0 concentration was measured).
 
-If a group gives more than one route, PKNCA uses the first dose's route and gives a `pknca_warning_multiple_dose_routes` warning.
+For an **IV infusion** (`route = "intravascular"` with `duration > 0`), PKNCA chooses standard infusion parameters (including `ceoi`) when the infusion finishes before the last sample in the interval, and continuous-infusion parameters (omitting `ceoi`) when the infusion lasts at least through the last sample (`time.dose + duration >= last sample`):
+
+```{r}
+d_conc_inf <- data.frame(
+  ID = rep(c("short_1h", "continuous_4h"), each = 5),
+  time = rep(c(0, 0.5, 1, 2, 4), 2),
+  conc = c(0, 5, 10, 6, 2,  0, 5, 8, 9.5, 10)
+)
+d_dose_inf <- data.frame(
+  ID = c("short_1h", "continuous_4h"),
+  time = 0, dose = 100, duration = c(1, 4)
+)
+o_data_inf <- PKNCAdata(
+  PKNCAconc(d_conc_inf, conc ~ time | ID),
+  PKNCAdose(d_dose_inf, dose ~ time | ID, route = "intravascular", duration = "duration")
+)
+show_intervals(o_data_inf$intervals)[, c("ID", "start", "end", "parameters")]
+```
+
+If a group contains doses with more than one route, PKNCA emits `pknca_warning_multiple_dose_routes` and chooses each interval's parameters from the route of that interval's governing dose.
 
 ---
 
@@ -388,7 +412,7 @@ o_data_irregular <- PKNCAdata(PKNCAconc(d_conc_irregular, conc ~ time | ID),
 show_intervals(o_data_irregular$intervals)[, c("ID", "start", "end", "impute")]
 ```
 
-The 0 to 7 interval is a dosing interval, because its samples run up to the next dose. The 7 to 31 and 31 to 100 intervals are single-dose profiles bounded by the next dose, because their samples stop well before it.
+The 0 to 7 interval is a first-dose dosing interval, because its samples run up to the next dose. The 7 to 31 and 31 to 100 intervals are single-dose profiles bounded by the next dose, because their samples stop well before it.
 
 When no group gets any interval, `PKNCAdata()` stops with a `pknca_error_no_intervals` error after the per-group warnings that explain why. Below, the only samples are at or before the dose:
 
@@ -405,7 +429,7 @@ tryCatch(
 
 ## The warnings and messages you may see
 
-Every warning raised while `PKNCAdata()` generates a group's intervals starts with the group, such as `"ID=3: "`, and is given once per group (≥ 0.13.0).
+Every warning raised while `PKNCAdata()` generates a group's intervals starts with the group, such as `"ID=3: "`, and is given once per group (≥ 1.0.0).
 
 | Condition class | When it is given |
 |---|---|
@@ -418,9 +442,9 @@ Every warning raised while `PKNCAdata()` generates a group's intervals starts wi
 | `pknca_warning_no_tau_for_intervals` | τ could not be found, so no steady-state interval was generated for the last dose |
 | `pknca_warning_no_dose_times_for_group` | A concentration group has no dose rows |
 | `pknca_warning_no_intervals_limited_data` | A group got no automatically generated interval (for example, no sample after its dose) |
-| `pknca_warning_multiple_dose_routes` | A group gives more than one route; the first dose's route is used |
+| `pknca_warning_multiple_dose_routes` | A group gives more than one route; each interval uses its governing dose's route |
 | `pknca_warning_single_dose_aucs_unit` | The legacy single-dose intervals are used with a time unit other than hours |
-| `pknca_message_tau_units_fallback` | The units package is not installed, so times in a unit other than `"hr"` cannot be compared with the nominal intervals |
+| `pknca_message_tau_units_fallback` | The `units` package (≥ 1.1-0) is not installed, so a time unit outside base-R `difftime` spellings cannot be compared with the nominal intervals |
 | `pknca_error_no_intervals` | No group got an automatically generated interval |
 
 The first four, `pknca_warning_intervals_nominal_restart`, and `pknca_warning_tau_undetermined` share the parent class `pknca_warning_dose_regimen`. A script that has reviewed its regimens can therefore handle all of them at once without silencing other warnings:

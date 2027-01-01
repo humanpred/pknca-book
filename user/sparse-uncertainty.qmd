@@ -13,7 +13,7 @@ conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
 
 With sparse sampling, each animal gives only one or a few samples, so the AUC is estimated from the mean concentration at each timepoint, and its standard error comes from the variability between animals at each timepoint (see [Sparse PK Sampling](sparse.qmd)). Bailer (1988) gave the estimator and its variance for the AUC from time 0 to the last sampling time with serial sacrifice. Nedelman, Gibiansky, and Lau (1995) added Satterthwaite degrees of freedom, Nedelman and Jia (1998) extended the method to designs where animals give more than one sample, and Holder (2001) gave an unbiased estimator of the covariance between timepoints. Yuan (1993) extended Bailer's method to the AUC from 0 to infinity by adding the extrapolated area C̄last/λz, treating the terminal rate constant λz as known.
 
-In practice, λz is estimated from the same samples, so its uncertainty adds to that of the AUC to infinity. This chapter shows how PKNCA (≥ 0.13.0) calculates the sparse `aucinf.obs` and `aumcinf.obs` with standard errors that include the uncertainty of λz, how it handles IV bolus dosing, and what a simulation study recommends. The derivations and the simulation study are in the package vignette [Sparse AUC to Infinity and the Uncertainty of lambda.z](https://humanpred.github.io/pknca/articles/v24-sparse-auc-to-infinity.html).
+In practice, λz is estimated from the same samples, so its uncertainty adds to that of the AUC to infinity. This chapter shows how PKNCA (≥ 1.0.0) calculates the sparse `aucinf.obs` and `aumcinf.obs` with standard errors that include the uncertainty of λz, how it handles IV bolus dosing, and what a simulation study recommends. The derivations and the simulation study are in the package vignette [Sparse AUC to Infinity and the Uncertainty of lambda.z](https://humanpred.github.io/pknca/articles/v24-sparse-auc-to-infinity.html).
 
 ---
 
@@ -127,11 +127,11 @@ est + c(-1, 1) * qt(0.975, df) * se
 
 ## IV bolus: the back-extrapolated C0 {#iv-bolus-c0}
 
-After an IV bolus, the concentration at time 0 is not zero and cannot be measured, so `start_conc0` does not apply. Request the IV parameters instead: `aucivlast`, `aucivall`, `aucivinf.obs`, `aumcivlast`, `aumcivall`, and `aumcivinf.obs` have sparse estimators with `_se` and `_df` companions (≥ 0.13.0). Without a sample at time 0, C0 is back-extrapolated from the mean profile with the methods of `pk.calc.c0()`: log-linear back-extrapolation from the first two means when they decline,
+After an IV bolus, the concentration at time 0 is not zero and cannot be measured, so `start_conc0` does not apply. Request the IV parameters instead: `aucivlast`, `aucivall`, `aucivinf.obs`, `aumcivlast`, `aumcivall`, and `aumcivinf.obs` have sparse estimators with `_se` and `_df` companions (≥ 1.0.0). Without a sample at time 0, C0 is back-extrapolated from the mean profile with the methods of `pk.calc.c0()`: log-linear back-extrapolation from the first two means when they decline,
 
 $$\hat{C}_0 = \bar{y}_1 \left(\frac{\bar{y}_1}{\bar{y}_2}\right)^{t_1/(t_2 - t_1)},$$
 
-and otherwise $\bar{y}_1$. The AUC adds the trapezoid from time 0 to $t_1$, and the uncertainty of $\hat{C}_0$ enters the standard error through its gradient with respect to the first two means (the delta method). With the linear trapezoidal rule, the AUMC from 0 to $t_1$ is $t_1^2 \bar{y}_1/2$ whatever C0 is, so C0 does not affect the AUMC. As for `pk.calc.c0()`, a zero at time 0 (measured or imputed) is not used as C0.
+and otherwise $\bar{y}_1$. The AUC adds the trapezoid from time 0 to $t_1$, and the uncertainty of $\hat{C}_0$ enters the standard error through its gradient with respect to the first two means (the delta method). With the linear trapezoidal rule, the AUMC from 0 to $t_1$ is $t_1^2 \bar{y}_1/2$ whatever C0 is, so C0 does not affect the AUMC. As for `pk.calc.c0()`, a mean at time 0 is used as C0 only when it is nonzero and strictly above the first post-dose mean; a zero (measured or imputed) or a predose trough at or below the first post-dose mean triggers back-extrapolation instead.
 
 ```{r}
 set.seed(11)
@@ -152,7 +152,7 @@ o_nca_iv <- pk.nca(PKNCAdata(
 summary(o_nca_iv)
 ```
 
-The warnings are expected: `aucivlast`, `aucivinf.obs`, and `aumcivinf.obs` are registered as depending on `auclast`, `aucinf.obs`, and `aumcinf.obs`, which are calculated without C0 and so cannot start at time 0 when there is no concentration there. The IV parameters, and `cl.iv.inf.obs` (the dose divided by `aucivinf.obs`), are calculated. `mrt.iv.inf.obs` and `vss.iv.inf.obs` are calculated from `aucinf.obs` and `aumcinf.obs`, so they are `NA` for these data.
+The warnings are expected: `aucivlast`, `aucivinf.obs`, and `aumcivinf.obs` are registered as depending on `auclast`, `aucinf.obs`, and `aumcinf.obs`, which are calculated without C0 and so cannot start at time 0 when there is no concentration there. The IV parameters and the derived parameters (`cl.iv.inf.obs`, `mrt.iv.inf.obs`, and `vss.iv.inf.obs`, computed from `aucivinf.obs` and `aumcivinf.obs`) are all calculated without a time-0 sample.
 
 The other IV parameters (`aucivint.*`, `aucivinf.pred`, and their AUMC equivalents) are calculated from the mean profile, without a standard error. For IV bolus dosing in general, see [Intravascular Dosing](intravascular.qmd).
 

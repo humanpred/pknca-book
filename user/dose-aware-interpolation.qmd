@@ -128,6 +128,30 @@ interp.extrap.conc.dose(
 
 The pre-dose value is the measured trough (2.5). The post-dose value (about 11.0) is estimated the same way as `pk.calc.c0()`: log-slope back-extrapolation from the concentrations measured after the dose.
 
+If a concentration measured right at an IV bolus dose time is **strictly above** both the previous and next measured samples in the profile (or strictly above the next when there is no previous sample; BLQ counts as 0 and missing values are skipped), PKNCA treats it as a **post-bolus** sample belonging only to the new dose (≥ 1.0.0). `out.after = TRUE` returns that measured concentration, while `out.after = FALSE` (and times before the bolus) extrapolate from the earlier dose's profile instead of interpolating up to it:
+
+```{r}
+# Sample at t=6 (12) is strictly above t=4 (4) and t=7 (9): post-bolus
+conc_pb <- c(10, 8, 6, 4, 12, 9, 6)
+time_pb <- c( 0, 1, 2, 4,  6, 7, 9)
+
+# Just after the second bolus: returns the measured post-bolus sample (12)
+interp.extrap.conc.dose(
+  conc = conc_pb, time = time_pb,
+  time.dose = c(0, 6), route.dose = "intravascular", duration.dose = 0,
+  time.out = 6, out.after = TRUE, lambda.z = 0.23
+)
+
+# Just before the second bolus: extrapolates the trough from t=4 (2.53)
+interp.extrap.conc.dose(
+  conc = conc_pb, time = time_pb,
+  time.dose = c(0, 6), route.dose = "intravascular", duration.dose = 0,
+  time.out = 6, out.after = FALSE, lambda.z = 0.23
+)
+```
+
+A dose-time sample at or below the previous sample (such as a trough, or a smaller bolus after a larger earlier dose) still counts as predose.
+
 ---
 
 ## Multiple dose times
@@ -157,6 +181,23 @@ interp.extrap.conc.dose(
 ```
 
 For extravascular doses, before and after are the same (no instantaneous jump).
+
+### Per-dose BLQ cleaning (≥ 1.0.0)
+
+`interp.extrap.conc.dose()` applies `conc.blq` separately to each dose profile rather than across all doses combined. Under the default `conc.blq = list(first = "keep", middle = "drop", last = "keep")`, a zero trough measured between two doses is kept as the trailing BLQ of the first dose instead of being dropped as a middle BLQ (in 0.12.1 it was dropped):
+
+```{r}
+# Two oral doses (t=0 and t=12) with a zero trough at t=12
+conc_md_blq <- c(0, 4, 3, 2, 1,  0,  4,  3,  2,  1,  0)
+time_md_blq <- c(0, 1, 2, 4, 8, 12, 13, 14, 16, 20, 24)
+
+# Zero at t=12 is kept; t=10 interpolates linearly along the AUCall triangle (0.5)
+interp.extrap.conc.dose(
+  conc = conc_md_blq, time = time_md_blq,
+  time.dose = c(0, 12), route.dose = "extravascular",
+  time.out = c(10, 12), auc.type = "AUCall"
+)
+```
 
 ---
 
@@ -209,16 +250,17 @@ interp.extrap.conc.dose(
 
 ## How PKNCA uses `interp.extrap.conc.dose()` internally
 
-Within `pk.nca()`, the interval AUC and AUMC parameters (`aucint.*` and `aumcint.*`) call this function to estimate the concentration at the `start` and `end` of their window whenever dosing data are given (≥ 0.13.0); every `aucint`/`aumcint` parameter is dose-aware, and the former `.dose` variants are deprecated earlier names of the parameters without `.dose`. You normally never call it directly. The rules that apply inside `pk.nca()` are:
+Within `pk.nca()`, the interval AUC and AUMC parameters (`aucint.*` and `aumcint.*`) call this function to estimate the concentration at the `start` and `end` of their window whenever dosing data are given (≥ 1.0.0); every `aucint`/`aumcint` parameter is dose-aware, and the former `.dose` variants are deprecated earlier names of the parameters without `.dose`. You normally never call it directly. The rules that apply inside `pk.nca()` are:
 
-- **Only the window boundaries are estimated**, and always as the concentration just before any dose at that time (`out.after = FALSE`). A concentration measured at the same time as a dose counts as measured before it.
+- **Only the window boundaries are estimated**, and always as the concentration just before any dose at that time (`out.after = FALSE`). A concentration measured at the same time as a dose counts as before it, except at an IV bolus where a concentration strictly above the surrounding samples counts as post-bolus (belonging only to the new dose, so an interval ending at that bolus excludes it and an interval containing it splits there).
 - **The profile ends at the next dose.** Concentrations measured after the first dose at or after `end` are not integrated and are not used to interpolate or extrapolate back into the window.
-- **A dose inside the window is integrated across** using the concentrations measured on either side of it; no concentration is imputed at that dose.
+- **BLQ cleaning runs per dose profile (≥ 1.0.0).** `conc.blq` is applied separately to each dose profile rather than across all doses combined, so a zero trough between doses is not dropped as a middle BLQ, and sample, dose, and output times differing only by floating-point rounding are matched consistently.
+- **A dose inside the window is integrated across** using the concentrations measured on either side of it (splitting at an interior post-bolus sample); no concentration is imputed at that dose.
 - **The route and duration of each dose are used**, so an IV bolus inside the window is handled as a bolus, not as an extravascular dose.
-- **The interval's imputation applies** (≥ 0.13.0): within the interval the concentrations are the imputed ones, and when the imputation sets the concentration at the start, that value is used and the samples before the start are not.
+- **The interval's imputation applies** (≥ 1.0.0): within the interval the concentrations are the imputed ones, and when the imputation sets the concentration at the start, that value is used and the samples before the start are not.
 - **Without dosing data**, `pk.nca()` uses `interp.extrap.conc()` instead, and the `PPANMETH` column reports "Interpolation: not dose-aware (no dosing data)".
 
-`interp.extrap.conc.dose()` warns only about the times requested in `time.out` (≥ 0.13.0); before, a later IV bolus without a concentration after it gave "Cannot interpolate immediately after an IV bolus without a concentration next" even when only an earlier time was requested. A dose without a concentration before the next dose is skipped when interpolating from a dose to the next concentration, so two or more earlier doses with no concentration between them no longer stop the calculation.
+`interp.extrap.conc.dose()` warns only about the times requested in `time.out` (≥ 1.0.0), and skips doses that have no concentrations between them when interpolating across unprofiled doses.
 
 Because the window start is the concentration *before* the dose, an `aucint.*` window that starts at an IV bolus with no sample at that time starts from the pre-dose concentration rather than from a back-extrapolated C0. For IV bolus profiles, use the `aucivint.*` parameters, which back-extrapolate C0:
 
@@ -251,7 +293,7 @@ as.data.frame(o_nca_iv2) |>
 
 Understanding these rules helps diagnose unusual NCA results when dosing and sampling times coincide — for example, when an interval boundary such as `end = tau` coincides with the next dose (the trough sample time). Every combination of dose events and observations, and the method used for each, is tabulated in the [complete methods table](https://humanpred.github.io/pknca/articles/v21-methods-for-dose-aware-interpolation-and-extrapolation.html#appendix-complete-methods-table) of the dose-aware interpolation vignette, and [Selection of Calculation Intervals](https://humanpred.github.io/pknca/articles/v03-selection-of-calculation-intervals.html) explains how interval boundaries are chosen.
 
-Several edge cases changed in PKNCA 0.13.0: interpolation no longer fails when the concentrations around a dose are all BLQ; the `AUCall` extrapolation finds the first BLQ measurement after Tlast instead of stopping at the last measured concentration; and a concentration estimated before a dose is extrapolated from the Clast of the profile before that dose rather than from the Clast of the interval being calculated.
+`interp.extrap.conc.dose()` also handles all-BLQ concentrations around a dose, stops `AUCall` extrapolation at the first BLQ measurement after Tlast, and extrapolates a concentration before a dose from the Clast of the profile before that dose.
 
 ---
 
@@ -261,14 +303,14 @@ Several edge cases changed in PKNCA 0.13.0: interpolation no longer fails when t
 |---|---|---|
 | `conc` | Yes | Observed concentrations |
 | `time` | Yes | Observation times (same units as `time.dose`) |
-| `time.dose` | Yes | Time(s) at which doses were given |
+| `time.dose` | Yes | Time(s) at which doses were given (unsorted or duplicate times are sorted and deduplicated) |
 | `route.dose` | No (default `"extravascular"`) | `"extravascular"` or `"intravascular"`; scalar or one value per dose |
 | `duration.dose` | No (default `NA`) | Dose duration: `0` marks an IV bolus, a positive value an infusion; scalar or one value per dose |
-| `time.out` | Yes | Target time at which to interpolate/extrapolate |
+| `time.out` | Yes | Target time(s) at which to interpolate/extrapolate (unsorted or duplicate times are supported; output matches input order) |
 | `out.after` | No (default `FALSE`) | `FALSE` = before dose; `TRUE` = after dose (only meaningful at the instant of an IV bolus) |
-| `options` | No | PKNCA options list (controls AUC method / interpolation rule) |
+| `options` | No | PKNCA options list (controls `auc.method`, `first.tmax`, and other interpolation/extrapolation options) |
 
-The table is abridged: `interp.extrap.conc.dose()` also accepts `conc.blq` and `conc.na` (BLQ and `NA` concentration handling), `check` (input validation), and `...` (passed through to the interpolation/extrapolation functions, e.g. `lambda.z`).
+The table is abridged: `interp.extrap.conc.dose()` also accepts `conc.blq` and `conc.na` (BLQ and `NA` concentration handling), `check` (input validation), and `...`, which accepts only `lambda.z`, `clast`, `method`, `auc.type`, and `conc.origin` (default `0`, the concentration before the first measurement); unknown, unnamed, or duplicate arguments in `...` raise `pknca_error_unknown_argument`.
 
 
 ---

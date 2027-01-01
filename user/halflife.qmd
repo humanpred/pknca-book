@@ -22,7 +22,7 @@ o_dose <- PKNCAdose(d_dose, dose ~ time | subject, route = "extravascular")
 
 PKNCA uses **curve stripping**: it systematically evaluates every terminal window ending at the last measurable point (last 3 points, last 4, and so on up to the full tail), fits log-linear regression to each subset, and selects the best fit based on adjusted R².
 
-Before any window is fit, BLQ and zero concentrations are dropped, and so are points at or before the end of the last dose (including an infusion's duration). Only points after Tmax are candidates unless `allow.tmax.in.half.life = TRUE`.
+Before any window is fit, BLQ and zero concentrations are dropped, and so are points at or before the end of the last dose (including an infusion's duration). In `pk.nca()`, this includes a dose (such as an infusion) that started before the interval and is still running at the interval start (`time.dose + duration.dose`), and sample times are compared against dose ends and interval bounds within floating-point rounding tolerance so decimal times on shifted intervals (such as `24.2 - 24` against a `0.2`-hour infusion) do not let an end-of-infusion sample into the fit. Only points after Tmax are candidates unless `allow.tmax.in.half.life = TRUE`.
 
 The selection criterion uses a **tolerance window**: among all subsets that yield a valid fit (λz > 0), PKNCA picks the one with the **most points** whose adjusted R² is within `adj.r.squared.factor` of the best adjusted R²:
 
@@ -104,6 +104,8 @@ as.data.frame(o_nca_4pts) |>
   arrange(subject)
 ```
 
+If you lower `min.hl.points` to `2`, PKNCA warns (`pknca_warning_halflife_2points`) only when a valid 2-point fit (`λz > 0`) is actually selected; unchosen candidate windows stay silent.
+
 ### R² threshold (post-hoc exclusion via `exclude()`)
 
 `min.hl.r.squared` sets the minimum **unadjusted R²** threshold. It has no effect during `pk.nca()`; use it with `exclude_nca_min.hl.r.squared()` after fitting. Theoph's log-linear fits are all excellent — every subject's R² is above 0.99 — so a conventional threshold like 0.95 flags nothing here; this demonstration uses a stricter 0.995 to make the effect visible:
@@ -163,6 +165,33 @@ as.data.frame(o_nca_span_excl) |>
   distinct(subject, exclude)
 ```
 
+### What half-life exclusion rules exclude
+
+Half-life QC rules (`exclude_nca_span.ratio()`, `exclude_nca_min.hl.r.squared()`, `exclude_nca_min.hl.adj.r.squared()`, and the Tobit residual rules below) exclude `half.life`, `lambda.z`, and parameters that depend directly on the half-life (such as `aucinf.obs`, `aucinf.pred`, and `vz.int.inf.*`). They do **not** exclude finite-interval AUCs or AUMCs (`aucint.inf.*`, `aumcint.inf.*`, `aucivint.inf.*`, `aumcivint.inf.*`) or parameters that depend on half-life only through them (`cl.int.inf.*`, `cav.int.inf.*`, `mrt.int.inf.*`, `vss.int.inf.*`, `f.int.*`), because a modest half-life fit can still extrapolate accurately over the short post-Tlast span of a finite interval. (In 0.12.1, those finite-interval parameters were excluded as well.)
+
+```{r}
+# Finite 0–48 h window for subject 1 (span.ratio = 1.07 < 2):
+# aucint.inf.obs and cl.int.inf.obs are not excluded; vz.int.inf.obs is
+o_nca_hl_int <- pk.nca(PKNCAdata(
+  PKNCAconc(d_conc |> filter(subject == "1"), conc ~ time | subject),
+  PKNCAdose(d_dose |> filter(subject == "1"), dose ~ time | subject, route = "extravascular"),
+  intervals = data.frame(
+    start = 0, end = 48,
+    half.life = TRUE, span.ratio = TRUE,
+    aucint.inf.obs = TRUE, cl.int.inf.obs = TRUE, vz.int.inf.obs = TRUE
+  )
+))
+
+o_nca_hl_int_excl <- exclude(o_nca_hl_int, FUN = exclude_nca_span.ratio(2))
+
+as.data.frame(o_nca_hl_int_excl) |>
+  filter(PPTESTCD %in% c("half.life", "span.ratio", "aucint.inf.obs",
+                         "cl.int.inf.obs", "vz.int.inf.obs")) |>
+  select(PPTESTCD, PPORRES, exclude)
+```
+
+All four half-life goodness-of-fit rules (`exclude_nca_min.hl.r.squared()`, `exclude_nca_min.hl.adj.r.squared()`, `exclude_nca_max.hl.tobit.residual()`, and `exclude_nca_max.hl.adj.tobit.residual()`) also verify that the results were fitted with the matching `hl_method`, raising `pknca_error_exclude_halflife_method_mismatch` if a log-linear rule is applied to Tobit results or vice versa.
+
 ### Allowing or excluding Tmax
 
 By default Tmax is excluded from the λz regression (drug may still be distributing).
@@ -181,7 +210,7 @@ as.data.frame(o_nca_tmax) |>
 
 ### Controlling automatic point selection {#controlling-automatic-point-selection}
 
-Three options (≥ 0.13.0) change which windows curve stripping considers or how it ranks them. Each is a `PKNCA.options()` option (set per analysis with `PKNCAdata(options = ...)`) and an argument of `pk.calc.half.life()` with the same name:
+Three options (≥ 1.0.0) change which windows curve stripping considers or how it ranks them. Each is a `PKNCA.options()` option (set per analysis with `PKNCAdata(options = ...)`) and an argument of `pk.calc.half.life()` with the same name:
 
 | Option | Default | Effect |
 |---|---|---|
@@ -237,7 +266,7 @@ hl_select |>
 
 - **`r.squared.factor = 1e-4`** selects a shorter window for subject 6 (3 points instead of 7) but a longer one for subject 11 (4 instead of 3), and leaves subjects 8 and 9 unchanged.
 
-When no window survives selection — for example, when a well-fitting window with λz ≤ 0 sets the R² tolerance so that no window with λz > 0 is within it — `half.life` is `NA` with an exclusion reason beginning "No valid terminal phase" (≥ 0.13.0).
+When no window survives selection — for example, when a well-fitting window with λz ≤ 0 sets the R² tolerance so that no window with λz > 0 is within it — `half.life` is `NA` with an exclusion reason beginning "No valid terminal phase" (≥ 1.0.0).
 
 ---
 
@@ -247,7 +276,7 @@ See also [manual point selection](https://humanpred.github.io/pknca/articles/v06
 
 ### Excluding specific points (`exclude_half.life`)
 
-Both point-selection columns are optional columns of the concentration data, named with the `exclude_half.life` and `include_half.life` arguments of `PKNCAconc()`. Since PKNCA 0.13.0 they must be logical (`TRUE`/`FALSE`/`NA`), naming a column that does not exist is an error, and only one of the two may be in use for an interval (using both is an error). A column is "in use" for an interval when any of its values there is not `NA` — even if every value is `FALSE` — so initialize the column to `NA` wherever it should not apply. The [Half-Life Calculation vignette](https://humanpred.github.io/pknca/articles/v06-half-life-calculation.html#choosing-a-point-selection-method) has a decision tree for choosing among automatic selection, `exclude_half.life`, and `include_half.life`.
+Both point-selection columns are optional columns of the concentration data, named with the `exclude_half.life` and `include_half.life` arguments of `PKNCAconc()`. Both columns must be logical (`TRUE`/`FALSE`/`NA`); naming a column that does not exist or using both in the same interval is an error. A column is "in use" for an interval when any of its values there is not `NA` — even if every value is `FALSE` — so initialize the column to `NA` wherever it should not apply. The [Half-Life Calculation vignette](https://humanpred.github.io/pknca/articles/v06-half-life-calculation.html#choosing-a-point-selection-method) has a decision tree for choosing among automatic selection, `exclude_half.life`, and `include_half.life`.
 
 Mark individual observations that should never be included in the λz regression — for example, a suspected outlier or a secondary peak. The remaining points go through the usual curve stripping.
 
@@ -292,9 +321,9 @@ as.data.frame(o_nca_incl) |>
   select(PPTESTCD, PPORRES)
 ```
 
-The two-point fit is accepted, with the warning "n must be > 2 for adj.r.squared": the adjusted R² is undefined for two points, so it is `NA` for this fit while `half.life` is reported.
+The two-point fit is accepted, with the warning "n must be > 2 for adj.r.squared": the adjusted R² is undefined for two points, so it is `NA` for this fit while `half.life` is reported. Manual fits record `"Lambda z: Manual selection"` in `PPANMETH` (or as a `"method"` attribute on direct `pk.calc.half.life()` calls).
 
-Because the marked points are fitted as given, they can describe a concentration that is not falling. When the manually selected points give a slope that is not negative, `lambda.z` is `NA` with the reason "Negative half-life estimated with manually-selected points" (≥ 0.13.0), so the parameters calculated from it (`aucinf.obs`, `cl.inf.obs`, ...) are missing for that interval only, and other intervals and subjects are calculated as usual. Before, `pk.nca()` stopped for every subject. Marking two points on the rising part of subject 1's profile shows it:
+Because the marked points are fitted as given, they can describe a concentration that is not falling. When manually selected points yield a non-positive slope (`λz ≤ 0`), `lambda.z`, `half.life`, and every other value from the fit (`span.ratio`, `clast.pred`, fit statistics, and time/point counts) are `NA` alongside dependent parameters (`aucinf.obs`, `cl.inf.obs`, ...), excluded with `"Negative half-life estimated with manually-selected points"`, while other intervals and subjects calculate normally. (In 0.12.1, a non-positive manual slope stopped `pk.nca()` for the whole dataset.) Similarly, selecting fewer than two distinct times (or fewer than two distinct above-LLOQ times for Tobit) returns all `NA` with a too-few-points warning and exclusion reason without attempting a fit. Marking two points on the rising part of subject 1's profile shows the non-positive slope case:
 
 ```{r}
 d_conc_rising <- d_conc |>
@@ -311,13 +340,13 @@ as.data.frame(o_nca_rising) |>
   select(PPTESTCD, PPORRES, exclude)
 ```
 
-The `half.life` row keeps the negative value of the fit, excluded with the same reason; `lambda.z` and `aucinf.obs` are `NA`.
+All three rows — `lambda.z`, `half.life`, and `aucinf.obs` — are `NA` and excluded with the same reason.
 
-> **Note:** naming a point in `include_half.life` does not force it into the fit. BLQ and zero concentrations, and points at or before the end of the last dose (including an infusion's duration), are dropped first, exactly as for automatic selection.
+> **Note:** BLQ and zero concentrations are dropped before fitting even when named in `include_half.life`. However, selecting a measurable point at or before the end of the last dose (including an infusion's duration, or an earlier infusion still running at the interval start; a dose with missing duration blocks points at or before its dose time) raises `pknca_error_halflife_manual_before_end_of_dose` instead of silently dropping it (in 0.12.1, such points were dropped silently).
 
 ---
 
-## Tobit regression for BLQ-heavy data (≥ 0.13.0)
+## Tobit regression for BLQ-heavy data (≥ 1.0.0)
 
 ### Why Tobit?
 
@@ -346,9 +375,9 @@ Tobit regression is most beneficial in the following situations:
 - **Pediatric or geriatric studies** with limited sampling windows, where sparse late-time samples are often at or near the LLOQ.
 - The terminal slope is important for downstream parameters (AUC extrapolation, mean residence time) and precision matters for regulatory submissions.
 
-### Using Tobit directly with `pk.calc.half.life()` (≥ 0.13.0)
+### Using Tobit directly with `pk.calc.half.life()` (≥ 1.0.0)
 
-Tobit can be called directly through `pk.calc.half.life()` or used in the full `pk.nca()` pipeline (next section). For a direct call, supply the full concentration-time vector and the LLOQ (a scalar, or a vector with one value per timepoint):
+Tobit can be called directly through `pk.calc.half.life()` or used in the full `pk.nca()` pipeline (next section). For a direct call, supply the full concentration-time vector and the LLOQ (a scalar, or a vector with one value per timepoint); `pk.calc.half.life()` also accepts `units`-class vectors for `conc` and `time` (converting related time and concentration arguments to match) and returns plain-numeric columns:
 
 ```{r}
 # Simulated profile — concentrations at 16h and 24h are below the LLOQ of 0.1 mg/L
@@ -375,7 +404,7 @@ data.frame(
 
 With the two BLQ samples dropped, the log-linear fit uses the 4 remaining points after Tmax and gives a half-life of about 3.58 h. Tobit keeps the 16- and 24-hour samples as censored at the LLOQ, so its `lambda.z.n.points` of 6 counts them, and the steeper slope they imply gives a half-life of about 2.61 h.
 
-### Tobit through the `pk.nca()` pipeline (≥ 0.13.0)
+### Tobit through the `pk.nca()` pipeline (≥ 1.0.0)
 
 To run Tobit across a full dataset, declare the LLOQ on the concentration object with the `lloq` argument of `PKNCAconc()` (a column name or a scalar) and select the method with the `hl_method` option. Every non-missing `lloq` value must be a finite number greater than zero; anything else is an error (`pknca_error_conc_invalid_lloq`). Missing values are allowed, and an entirely `NA` column is accepted.
 
@@ -402,25 +431,46 @@ as.data.frame(o_nca_tobit) |>
 
 None of subject 1's terminal-phase samples fall below this LLOQ (`lambda.z.n.points.blq` is 0), so the Tobit estimate matches the OLS fit here — the example shows the wiring, and the Tobit-specific outputs appear alongside the usual half-life results.
 
-Tobit adds new output parameters to the results:
+Tobit adds new output parameters to the results (while `span.ratio` uses only the above-LLOQ time range, and `lambda.z.n.points` counts all points including BLQ):
 
 | Parameter | Description |
 |---|---|
 | `lambda.z.n.points.blq` | Number of BLQ points included in the Tobit regression |
 | `tobit.residual` | Estimated residual standard deviation of the Tobit fit (log-concentration scale) |
-| `adj.tobit.residual` | Adjusted Tobit residual (analogous to adjusted R²) |
+| `adj.tobit.residual` | Adjusted Tobit residual SD, `tobit.residual * sqrt((n - 1) / (n - 2))`, where `n` is the number of window points at or before `tlast` (`NA` when `n <= 2`) |
 
 ### Tobit-related options
 
 | Option | Default | Effect |
 |---|---|---|
 | `hl_method` | `"log-linear"` | `"log-linear"` (OLS) or `"tobit"` (censored-likelihood regression) |
-| `tobit_n_points_penalty` | `0` | Exponent in the window-selection criterion (residual × n^penalty); positive values favor shorter windows |
-| `tobit_optim_control` | `list()` | Control list forwarded to `stats::optim()` for the Tobit optimization |
+| `adj.tobit.residual.factor` | `0` | Additive allowance (log-concentration SD units) above the best selection criterion for preferring a larger window; `0` keeps only the exact minimum |
+| `tobit_n_points_penalty` | `0` | Non-negative exponent in `adj.tobit.residual * n^(-penalty)` (where `n` is `lambda.z.n.points`); `0` is neutral and positive values favor larger windows |
+| `tobit_optim_control` | `list()` | Control list forwarded to `stats::optim()` (method `"BFGS"`) for the Tobit optimization |
 
-Window selection also differs from the log-linear fits: instead of the adjusted-R² rule, PKNCA fits each candidate terminal window and keeps the one that minimizes `tobit.residual × n_points^tobit_n_points_penalty`, with ties going to the larger window. `min.hl.points` and `max.hl.points` count only the above-LLOQ points of a Tobit window, and `min.hl.start.time` applies as it does for the log-linear method.
+Window selection follows the same tolerance structure as log-linear curve stripping, minimized instead of maximized: PKNCA fits each candidate terminal window with at least `min.hl.points` and at most `max.hl.points` above-LLOQ points (and more than 2 points at or before `tlast` so `adj.tobit.residual` is defined), retains windows within `adj.tobit.residual.factor` of the minimum `adj.tobit.residual * n^(-tobit_n_points_penalty)`, requires `λz > 0`, and selects the window with the most total points (`lambda.z.n.points`). `min.hl.start.time` applies as it does for the log-linear method.
 
-### Tobit with sparse PK (≥ 0.13.0)
+Post-hoc goodness-of-fit exclusions for Tobit fits use `exclude_nca_max.hl.tobit.residual()` and `exclude_nca_max.hl.adj.tobit.residual()` (default threshold `NA`, which excludes nothing); passing a log-linear rule such as `exclude_nca_min.hl.r.squared()` to Tobit results raises `pknca_error_exclude_halflife_method_mismatch`:
+
+```{r}
+d_tobit_ex <- data.frame(
+  subject = "1",
+  time = time_tobit,
+  conc = conc_tobit
+)
+o_tobit_ex <- pk.nca(PKNCAdata(
+  PKNCAconc(d_tobit_ex, conc ~ time | subject, lloq = 0.1),
+  intervals = data.frame(start = 0, end = Inf, half.life = TRUE, adj.tobit.residual = TRUE),
+  options = list(hl_method = "tobit")
+))
+o_tobit_excl <- exclude(o_tobit_ex, FUN = exclude_nca_max.hl.adj.tobit.residual(0.05))
+
+as.data.frame(o_tobit_excl) |>
+  filter(PPTESTCD %in% c("half.life", "adj.tobit.residual")) |>
+  select(PPTESTCD, PPORRES, exclude)
+```
+
+### Tobit with sparse PK (≥ 1.0.0)
 
 The Tobit half-life also works with sparse sampling. For sparse data the half-life is calculated on the arithmetic-mean profile, and that profile carries an LLOQ at each time: the median of the `lloq` values of its samples, ignoring missing ones. A time whose mean is set to zero because more than half of its samples are BLQ is therefore censored at that LLOQ rather than dropped. See the [sparse NCA chapter](sparse.qmd) for sparse analyses.
 
@@ -430,7 +480,7 @@ See the vignette [Half-life calculation with Tobit regression](https://humanpred
 
 ## `lambda.z.corrxy` — regression correlation
 
-`lambda.z.corrxy` (≥ 0.13.0) returns the Pearson correlation between time and log-concentration for the points used in the λz regression (numeric `NA` when it cannot be computed). It is a unitless diagnostic — values close to −1 indicate a strong, clean terminal slope. Like `r.squared` and `adj.r.squared`, it is returned only by the log-linear method.
+`lambda.z.corrxy` (≥ 1.0.0) returns the Pearson correlation between time and log-concentration for the points used in the λz regression (numeric `NA` when it cannot be computed). It is a unitless diagnostic — values close to −1 indicate a strong, clean terminal slope. Like `r.squared` and `adj.r.squared`, it is returned only by the log-linear method.
 
 ```{r}
 hl_corrxy_interval <- data.frame(
@@ -458,9 +508,9 @@ as.data.frame(o_nca_corrxy) |>
 
 Three functions extract what is needed to plot the fit, each from a `PKNCAresults` object or (by running only the half-life calculation) a `PKNCAdata` object:
 
-- `get_halflife_points()` gives one logical value per row of the concentration data: `TRUE` for points used in the fit, `FALSE` for points not used, and `NA` where no half-life was calculated for the interval.
-- `get_halflife_fit()` (≥ 0.13.0) gives the `intercept` and `slope` of the line `log(conc) = intercept + slope*time` and the `time_first`/`time_last` of the points used, one row per group and interval. Times are on the scale of the concentration data, not relative to the interval start, and the line is `NA` when the half-life was not calculated or was excluded.
-- `get_halflife_curve()` (≥ 0.13.0) gives concentrations along that line, at the times in `tout` or at `n` equally spaced times (default 50) spanning the points used. It extrapolates after the last point used by default (`extrapolate_later = TRUE`) and not before the first (`extrapolate_earlier = FALSE`); times outside the fit that are not extrapolated give `NA`.
+- `get_halflife_points()` gives one logical value per row of the concentration data: `TRUE` for points used in a non-excluded fit (on sparse PK, every non-missing sample at a time used in the mean-profile fit), `FALSE` for points not used in a half-life interval (including missing, BLQ, or pre-dose points and intervals whose half-life failed or was excluded), and `NA` for observations outside any half-life interval. It handles intervals with `start != 0` and ignores overlapping non-half-life intervals.
+- `get_halflife_fit()` (≥ 1.0.0) gives the `intercept` and `slope` of the line `log(conc) = intercept + slope*time` and the `time_first`/`time_last` of the points used, one row per group and interval. Times are on the scale of the concentration data, not relative to the interval start, and the line is `NA` when the half-life was not calculated or was excluded.
+- `get_halflife_curve()` (≥ 1.0.0) gives concentrations along that line, at the times in `tout` or at `n` equally spaced times (default 50) spanning the points used. It extrapolates after the last point used by default (`extrapolate_later = TRUE`) and not before the first (`extrapolate_earlier = FALSE`); times outside the fit that are not extrapolated give `NA`.
 
 ```{r}
 get_halflife_fit(o_nca) |>
@@ -498,5 +548,5 @@ Subject 1's fit uses its last 3 points (from 9.05 h), while subject 6's uses 7 p
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [pk.calc.half.life()](https://humanpred.github.io/pknca/reference/pk.calc.half.life.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [get_halflife_points()](https://humanpred.github.io/pknca/reference/get_halflife_points.html) · [get_halflife_fit()](https://humanpred.github.io/pknca/reference/get_halflife_fit.html) · [get_halflife_curve()](https://humanpred.github.io/pknca/reference/get_halflife_curve.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_min.hl.r.squared()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_span.ratio()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_min.hl.adj.r.squared()](https://humanpred.github.io/pknca/reference/exclude_nca.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [pk.calc.half.life()](https://humanpred.github.io/pknca/reference/pk.calc.half.life.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [get_halflife_points()](https://humanpred.github.io/pknca/reference/get_halflife_points.html) · [get_halflife_fit()](https://humanpred.github.io/pknca/reference/get_halflife_fit.html) · [get_halflife_curve()](https://humanpred.github.io/pknca/reference/get_halflife_curve.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_min.hl.r.squared()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_span.ratio()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_min.hl.adj.r.squared()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_max.hl.tobit.residual()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_max.hl.adj.tobit.residual()](https://humanpred.github.io/pknca/reference/exclude_nca.html)
 :::

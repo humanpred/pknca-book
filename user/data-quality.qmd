@@ -43,7 +43,7 @@ head(d_conc[, c("Subject", "Time", "time_nominal", "conc")], 11)
 
 ### Duplicate rows
 
-Two concentration rows for the same group at the same time cannot both be used. `PKNCAconc()` stops with the classed error `pknca_error_duplicate_rows`, and (≥ 0.13.0) the error carries the duplicated row numbers in its `rows` field, so a data-cleaning script can locate them without parsing the message:
+Two concentration rows for the same group at the same time cannot both be used. `PKNCAconc()` stops with the classed error `pknca_error_duplicate_rows`, and (≥ 1.0.0) the error carries the duplicated row numbers in its `rows` field, so a data-cleaning script can locate them without parsing the message:
 
 ```{r}
 d_dup <- rbind(d_conc, d_conc[3, ])
@@ -55,9 +55,9 @@ conditionMessage(err)
 err$rows
 ```
 
-Concentration data do not need to be sorted by time: `pk.nca()` sorts each group's data by time before calculating (≥ 0.13.0; before, unsorted data could stop `pk.nca()` with an error).
+Concentration data do not need to be sorted by time: `pk.nca()` sorts each group's data by time before calculating (≥ 1.0.0; before, unsorted data could stop `pk.nca()` with an error).
 
-### Limit of quantification (≥ 0.13.0)
+### Limit of quantification (≥ 1.0.0)
 
 The `lloq` argument of `PKNCAconc()` (used by the Tobit half-life; see the [Half-Life chapter](halflife.qmd)) is checked when the object is built. Every non-missing value must be numeric, finite, and greater than zero; anything else is the `pknca_error_conc_invalid_lloq` error naming the invalid values:
 
@@ -76,9 +76,9 @@ o_conc_no_lloq <- PKNCAconc(d_no_lloq, conc ~ Time | Subject, lloq = "lloq")
 class(as.data.frame(o_conc_no_lloq)$lloq)
 ```
 
-### Half-life point-selection columns (≥ 0.13.0)
+### Half-life point-selection columns (≥ 1.0.0)
 
-The `exclude_half.life` and `include_half.life` columns of `PKNCAconc()` must be logical (`TRUE`, `FALSE`, or `NA`), and the named column must exist. Before 0.13.0, a character column such as `"yes"`/`"no"` or a misspelled column name was accepted silently and selected nothing; both are now errors:
+The `exclude_half.life` and `include_half.life` columns of `PKNCAconc()` must be logical (`TRUE`, `FALSE`, or `NA`), and the named column must exist. Before 1.0.0, a character column such as `"yes"`/`"no"` or a misspelled column name was accepted silently and selected nothing; both are now errors:
 
 ```{r}
 d_hl <- d_conc |> mutate(hl_exclude = ifelse(Time > 20, "yes", "no"))
@@ -90,7 +90,7 @@ tryCatch(
 
 A single interval also cannot use both `include_half.life` and `exclude_half.life`; `pk.nca()` stops with an error when it reaches such an interval. The [Half-Life chapter](halflife.qmd) covers manual point selection.
 
-### Checking data before building objects (≥ 0.13.0)
+### Checking data before building objects (≥ 1.0.0)
 
 Applications that accept user data (Shiny apps, pipelines) can validate it before building PKNCA objects with the exported checkers. `assert_conc_time()` checks one profile's concentrations and times; it returns `NULL` invisibly when they are valid and stops with an informative error otherwise:
 
@@ -106,7 +106,7 @@ tryCatch(
 assert_conc_time(conc = c(0, 2, 1), time = c(0, 2, 1), sorted_time = FALSE)
 ```
 
-`assert_impute_method()` resolves an imputation specification the way `PKNCAdata()` and `pk.nca()` do (a string of methods, or the name of a column of the intervals) and checks that every named method exists. It returns the resolved imputation strings invisibly:
+`assert_impute_method()` resolves an imputation specification the way `PKNCAdata()` and `pk.nca()` do (a string of methods, or the name of a column of the intervals) and checks that every named method exists, suggesting the closest valid name when a typo is close. It returns the resolved imputation strings invisibly:
 
 ```{r}
 assert_impute_method("start_predose,start_conc0")
@@ -125,7 +125,7 @@ print(assert_impute_method("method", intervals = d_intervals))
 
 ---
 
-## Missing samples from the nominal schedule (≥ 0.13.0)
+## Missing samples from the nominal schedule (≥ 1.0.0)
 
 `pknca_missing_samples()` compares each subject's samples with the nominal sampling schedule of its group and lists the nominal times that have no usable concentration. It needs the `time.nominal` argument of `PKNCAconc()`, and it accepts a `PKNCAconc`, `PKNCAdata`, or `PKNCAresults` object.
 
@@ -164,25 +164,26 @@ The result is an ordinary data frame with one row per missing sample, sorted by 
 
 ---
 
-## Tmax coverage (≥ 0.13.0)
+## Tmax coverage (≥ 1.0.0)
 
 A subject with no samples near the time of the peak has a Cmax and Tmax that describe its sampling rather than its pharmacokinetics. `exclude_nca_tmax_coverage()` is an exclusion rule, used with `exclude()` like the other `exclude_nca_*()` rules, that compares each subject's samples with the Tmax values of its summary group using Tukey's fences:
 
 - From the first and third quartiles (Q1, Q3) of the Tmax values of every subject in the group (the subject being judged included), the **inner fences** are Q1 − `k_warn` × IQR and Q3 + `k_warn` × IQR, and the **outer fences** use `k_exclude` instead. The defaults are `k_warn = 1.5` and `k_exclude = 3`. The ranges never start before the interval start.
-- A subject with **no sample within the outer fences** is excluded: every result of that interval gets an exclusion reason giving the outer range and the subject's nearest sample.
+- Each range `[a, b]` (inner and outer) is then widened by the relative tolerance `range_tolerance` (default `0.1`, i.e., 10%) to `[a * (1 - range_tolerance), b * (1 + range_tolerance)]` (`range_tolerance = 0` disables widening), so small sampling deviations around a shared Tmax are kept. When a range is `0` to `0` (at the interval start) and `range_tolerance > 0`, a subject for whom a sample at the interval start counts (an intravascular bolus or no dosing data) is still kept if its earliest sample after `0` comes before the group's next sampling time after `0`.
+- A subject with **no sample within the outer fences** is excluded: every result of that interval gets an exclusion reason giving the widened outer range and the subject's nearest sample.
 - A subject with a sample within the outer fences but **none within the inner fences** is not excluded, but gets the classed warning `pknca_warning_tmax_coverage_outlier`.
 - With nominal times, a subject with a sample within the inner fences that is **missing some of the group's nominal times within them** gets the classed message `pknca_message_tmax_coverage_partial`, since its Cmax and Tmax may be unreliable.
 
-The group is the summary group of `summary()`: every grouping column except the subject, plus the interval start and end. A sample at the interval start (predose) counts only after an intravascular bolus. With nominal times (`time.nominal` in `PKNCAconc()`), samples and Tmax values are placed by their nominal times; otherwise by their actual times.
+The group is the summary group of `summary()`: every grouping column except the subject, plus the interval start and end. A sample at the interval start (predose) counts only after an intravascular bolus (or when there are no dosing data). With nominal times (`time.nominal` in `PKNCAconc()`), samples and Tmax values are placed by their nominal times; otherwise by their actual times.
 
 ### Example
 
-Three subjects are given sampling gaps: subject 12 has no samples from 0.25 through 5 hours (its nearest post-dose sample is at 7 hours), subject 10 has none from 0.25 through 3.5 hours (nearest at 5 hours), and subject 6 is missing only its 1-hour sample.
+Three subjects are given sampling gaps: subject 12 has no samples from 0.25 through 7 hours (its nearest post-dose sample is at 9 hours), subject 10 has none from 0.25 through 3.5 hours (nearest at 5 hours), and subject 6 is missing only its 1-hour sample.
 
 ```{r}
 d_gaps <- d_conc |>
   filter(
-    !(Subject == 12 & time_nominal > 0 & time_nominal <= 5),
+    !(Subject == 12 & time_nominal > 0 & time_nominal <= 7),
     !(Subject == 10 & time_nominal > 0 & time_nominal <= 3.5),
     !(Subject == 6 & time_nominal == 1)
   )
@@ -194,7 +195,7 @@ o_nca_gaps <- pk.nca(PKNCAdata(
 ))
 ```
 
-The fences come from the nominal times at which each subject's Tmax was observed:
+The fences come from the nominal times at which each subject's Tmax was observed, widened by the default `range_tolerance = 0.1` (10%):
 
 ```{r}
 d_tmax_nominal <- as.data.frame(o_nca_gaps) |>
@@ -205,10 +206,13 @@ d_tmax_nominal |> select(Subject, tmax = PPORRES, time_nominal)
 
 q <- quantile(d_tmax_nominal$time_nominal, c(0.25, 0.75))
 iqr <- unname(q[2] - q[1])
-c(inner_upper = unname(q[2]) + 1.5 * iqr, outer_upper = unname(q[2]) + 3 * iqr)
+c(
+  inner_upper = (unname(q[2]) + 1.5 * iqr) * 1.1,
+  outer_upper = (unname(q[2]) + 3 * iqr) * 1.1
+)
 ```
 
-The lower fences are below the interval start, so the inner range is 0 to 4.44 hours and the outer range is 0 to 6.5 hours. Applying the rule:
+The lower fences are below the interval start, so the widened inner range is 0 to 4.88125 hours and the widened outer range is 0 to 7.15 hours. Applying the rule:
 
 ```{r}
 o_nca_cov <- exclude(o_nca_gaps, FUN = exclude_nca_tmax_coverage())
@@ -218,7 +222,7 @@ The output above is the intended result of the rule, not a problem with the exam
 
 - Subject 6 gets the `pknca_message_tmax_coverage_partial` message: it has samples within the inner range but is missing the 1-hour sample.
 - Subject 10 gets the `pknca_warning_tmax_coverage_outlier` warning: its nearest sample (5 hours) is outside the inner range but inside the outer range, so it is flagged for review and kept.
-- Subject 12 has no sample within the outer range (its nearest is at 7 hours), so all of its results are excluded:
+- Subject 12 has no sample within the outer range (its nearest is at 9 hours), so all of its results are excluded:
 
 ```{r}
 as.data.frame(o_nca_cov) |>
@@ -264,7 +268,7 @@ bind_rows(flags$rows)
 
 ---
 
-## Listing the exclusion rules (≥ 0.13.0)
+## Listing the exclusion rules (≥ 1.0.0)
 
 `pknca_exclude_rules()` lists every registered `exclude_nca_*()` rule with its description, its arguments and their defaults, the `PKNCA.options()` entries it uses, and the parameters it can exclude:
 
@@ -283,7 +287,25 @@ length(span_affected)
 c("lambda.z", "half.life", "aucinf.obs", "cl.inf.obs", "cmax") %in% span_affected
 ```
 
-The `affected_parameters` column shows why rule-based exclusion propagates: the span-ratio rule can exclude `r length(span_affected)` parameters, the whole λz family and every parameter calculated from it (`aucinf.obs`, `cl.inf.obs`, and so on), but not parameters such as `cmax` that do not depend on λz. The rules with no default for a required argument (`exclude_nca_by_param()`, `exclude_nca_count_conc_measured()`) have `callable_with_defaults` `FALSE` and `NULL` in the last two columns. The [Post-Processing chapter](postprocessing.qmd) has a table of the rules and examples of chaining them.
+The `affected_parameters` column shows why rule-based exclusion propagates: the span-ratio rule can exclude `r length(span_affected)` parameters, the whole λz family and the parameters calculated directly from it (`aucinf.obs`, `cl.inf.obs`, and so on; not finite-interval AUCs such as `aucint.inf.obs`), and not parameters such as `cmax` that do not depend on λz. The rules with no default for a required argument (`exclude_nca_by_param()`, `exclude_nca_count_conc_measured()`) have `callable_with_defaults` `FALSE` and `NULL` in the last two columns.
+
+When a built-in exclusion rule checks a parameter that was not requested in the intervals (or was filtered out of the results), `exclude()` signals a single `pknca_warning_exclude_parameter_missing` warning (≥ 1.0.0) naming the missing parameter, the affected interval count, and the unchecked parameters:
+
+```{r}
+o_nca_no_tmax <- pk.nca(PKNCAdata(
+  o_conc_gaps, o_dose,
+  intervals = data.frame(start = 0, end = Inf, cmax = TRUE, auclast = TRUE)
+))
+o_tmp <- withCallingHandlers(
+  exclude(o_nca_no_tmax, FUN = exclude_nca_tmax_coverage()),
+  pknca_warning_exclude_parameter_missing = function(w) {
+    cat(conditionMessage(w), "\n")
+    invokeRestart("muffleWarning")
+  }
+)
+```
+
+The [Post-Processing chapter](postprocessing.qmd) has a table of the rules and examples of chaining them.
 
 ---
 

@@ -9,7 +9,7 @@ library(dplyr)
 conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
 ```
 
-PKNCA resolves parameter dependencies automatically: when you request `aucinf.obs`, PKNCA internally ensures `lambda.z` is computed first because `aucinf.obs` depends on it. These dependencies are declared at registration time — every NCA parameter is registered via `add.interval.col()` with a `depends` vector naming the parameters that must be computed before it, and the full registry is accessible via `get.interval.cols()`. The graph below makes the whole dependency network explicit. It shows `depends` only: a secondary parameter's inputs from its reference interval (declared with `pknca_ref()` in its `formalsmap`, such as the `auclast` that `ratio.auclast` reads from the reference interval) are not edges here.
+PKNCA resolves parameter dependencies automatically: when you request `aucinf.obs`, PKNCA internally ensures `lambda.z` is computed first because `aucinf.obs` depends on it. These dependencies are declared at registration time — every NCA parameter is registered via `add.interval.col()` with a `depends` vector naming the parameters that must be computed before it, and the full registry is accessible via `get.interval.cols()`. The graph below makes the whole dependency network explicit. It shows default `depends` only: a secondary parameter's inputs from its reference interval (declared with `pknca_ref()` in its `formalsmap`, such as the `auclast` that `ratio.auclast` reads from the reference interval) and route-specific `by_route` overrides are not edges here.
 
 ## Interactive dependency graph
 
@@ -31,19 +31,19 @@ all_nodes <- unique(c(edges$from, edges$to, names(cols)))
 # Assign category for coloring
 categorize <- function(name) {
   case_when(
-    grepl("^auc",       name) ~ "AUC",
-    grepl("^lambda|half\\.life|r\\.squared", name) ~ "Half-life / λz",
+    grepl("^au(c|mc)",   name) ~ "AUC / AUMC",
+    grepl("^lambda|half\\.life|r\\.squared|tobit", name) ~ "Half-life / λz",
     grepl("^cl\\.|^vz\\.|^vss|^kel", name) ~ "CL / Volume",
     grepl("^mrt",       name) ~ "MRT",
     grepl("^c(max|min|0|last|first)|^t(max|min|last|first|lag)|^clast", name) ~ "Cmax / Tmax",
-    grepl("^f\\.|^ratio\\.|^ae|^fe|^clr|^er|^volpk", name) ~ "Secondary / Excretion",
+    grepl("^f\\.|^ratio\\.|^mr\\.|^ae|^fe|^clr|^er|^volpk", name) ~ "Secondary / Excretion",
     grepl("^tss",       name) ~ "Steady-state",
     TRUE ~ "Other"
   )
 }
 
 category_colors <- c(
-  "AUC"                    = "#4e79a7",
+  "AUC / AUMC"             = "#4e79a7",
   "Half-life / λz"         = "#f28e2b",
   "CL / Volume"            = "#e15759",
   "MRT"                    = "#76b7b2",
@@ -113,7 +113,7 @@ knitr::kable(dep_table, col.names = c("Parameter", "Depends on"))
 
 ## Parameter-to-function mapping
 
-Every interval parameter is computed by a function registered alongside it — usually named `pk.calc.*()` — and the registry entry returned by `get.interval.cols()` records that function name in its `$FUN` field, together with the parameter's unit type and description. Where `$FUN` is `NA`, the parameter has no dedicated dense function: it is produced as part of another function's output (for example, `r.squared` and `lambda.z.time.first` are returned by the same half-life fit that produces `half.life`, and `auclast_se` by the sparse estimator of `auclast`), it is calculated only by a sparse estimator in `$FUN_sparse`, or it is an interval boundary (`start`, `end`). Parameters with a sparse-specific estimator (≥ 0.13.0) record it in `$FUN_sparse`, shown in its own column below.
+Every interval parameter is computed by a function registered alongside it — usually named `pk.calc.*()` — and the registry entry returned by `get.interval.cols()` records that function name in its `$FUN` field, together with the parameter's unit type and description. Where `$FUN` is `NA`, the parameter has no dedicated dense function: it is produced as part of another function's output (for example, `r.squared` and `lambda.z.time.first` are returned by the same half-life fit that produces `half.life`, and `auclast_se` by the sparse estimator of `auclast`), it is calculated only by a sparse estimator in `$FUN_sparse`, or it is an interval boundary (`start`, `end`). Parameters with a sparse-specific estimator (≥ 1.0.0) record it in `$FUN_sparse`, shown in its own column below.
 
 The table below is the complete index of the calculation API: every registered parameter, the functions that compute it, its unit type, and its description. To add your own parameter to this registry, see the [Writing Custom Parameters chapter](../user/custom-parameters.qmd) and the vignette [Writing PKNCA Parameter Functions](https://humanpred.github.io/pknca/articles/v80-writing-parameter-functions.html).
 
@@ -173,7 +173,7 @@ all_deps |>
 get.parameter.deps("auclast")
 ```
 
-With `recursive = TRUE` (≥ 0.13.0) it goes the other way, following each dependency back to the raw inputs (`conc`, `time`, `dose`, ...) and the arguments of the calculation functions along the way:
+With `recursive = TRUE` (≥ 1.0.0) it goes the other way, following each dependency back to the raw inputs (`conc`, `time`, `dose`, ...) and the arguments of the calculation functions along the way:
 
 ```{r parameter-deps-recursive}
 get.parameter.deps("cl.last", recursive = TRUE)

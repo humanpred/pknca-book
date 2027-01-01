@@ -63,7 +63,7 @@ head(ss_profile, 12)
 
 ## Visualizing the approach to steady state
 
-With a finite `n.tau`, `superposition()` returns the concentration profile over the dosing interval after that many doses; with `n.tau = Inf` it accumulates doses until the profile converges to steady state (within `steady.state.tol`). Overlaying the profiles after 1, 2, and 3 doses on the converged profile makes the approach to steady state visible.
+With a finite `n.tau`, `superposition()` returns the concentration profile over the dosing interval after that many doses; with `n.tau = Inf` it computes the exact steady-state profile by summing dosing intervals until every timepoint is past `tlast` and adding the remaining geometric tail in one step (in PKNCA 0.12.1 it iterated until `steady.state.tol`). Overlaying the profiles after 1, 2, and 3 doses on the steady-state profile makes the approach to steady state visible.
 
 ```{r}
 approach <- lapply(1:3, function(k) {
@@ -197,7 +197,7 @@ cat("Single-dose Cmax:", round(cmax_sd, 2), "mg/L\n")
 cat("Steady-state Cmax:", round(cmax_ss, 2), "mg/L\n")
 ```
 
-When both the first-dose and the steady-state profiles were *observed*, PKNCA calculates the accumulation ratio itself with the `ratio.cmax`, `ratio.auclast`, or `ratio.aucint.last` secondary parameters (≥ 0.13.0); see [Secondary Parameters](secondary-parameters.qmd#ratios).
+When both the first-dose and the steady-state profiles were *observed*, PKNCA calculates the accumulation ratio itself with the `ratio.cmax`, `ratio.auclast`, or `ratio.aucint.last` secondary parameters (≥ 1.0.0); see [Secondary Parameters](secondary-parameters.qmd#ratios).
 
 ---
 
@@ -209,8 +209,8 @@ When both the first-dose and the steady-state profiles were *observed*, PKNCA ca
 | `dose.input` | No | Dose that generated the observed profile; supply together with `dose.amount` to dose-scale |
 | `dose.amount` | No | Dose to simulate; if omitted, the output dose equals the input dose |
 | `dose.times` | No (default `0`) | Dose time(s) within the interval; a vector gives multiple/staggered doses per τ |
-| `n.tau` | No (default `Inf`) | Number of intervals to simulate before stopping |
-| `steady.state.tol` | No (default 0.001) | Convergence tolerance for `n.tau = Inf` |
+| `n.tau` | No (default `Inf`) | Number of intervals to simulate (`Inf` computes the exact steady state) |
+| `steady.state.tol` | Deprecated | Ignored with a deprecation warning (≥ 1.0.0); steady state is computed exactly |
 | `check.blq` | No (default `TRUE`) | Require first concentration = 0; set `FALSE` if first sample is non-zero |
 | `auc.type` | No (default `"AUCinf"`) | How to extrapolate the single-dose tail: `"AUCinf"`, `"AUClast"`, or `"AUCall"` |
 | `method` | No (default the `auc.method` option) | Interpolation method: `"lin up/log down"`, `"linear"`, or `"lin-log"` |
@@ -219,13 +219,14 @@ When both the first-dose and the steady-state profiles were *observed*, PKNCA ca
 
 Interpolation and tail extrapolation follow [the dose-aware interpolation methods](https://humanpred.github.io/pknca/articles/v21-methods-for-dose-aware-interpolation-and-extrapolation.html).
 
-### Input checks and edge cases (≥ 0.13.0)
+### Input checks and edge cases (≥ 1.0.0)
 
-- Missing (`NA`) concentrations are dropped before calculating; they used to stop the half-life fit with an error.
-- `method` and `auc.type` are checked for every input, even when the calculation needs neither interpolation nor extrapolation.
-- With `n.tau = Inf` and concentrations extrapolated as zero after `tlast` (for example `auc.type = "AUClast"` when `tlast < tau`), steady state is judged on the concentrations that can become nonzero, and a warning says that zero concentrations remain in the profile. If steady state is not reached within 10000 dosing intervals, `superposition()` stops with an error. Earlier versions looped forever in both cases.
-- Warnings and messages from `superposition()` on a `PKNCAconc` object now reach the caller on every platform. Each group runs in a forked worker, and its conditions used to be lost outside Windows.
-- Date-time sample times are an error (`pknca_error_datetime_superposition`). Superposition needs numeric times; `PKNCAdata()` converts date-times to numbers relative to the first dose.
+- Missing (`NA`) concentrations are dropped before calculating; if no non-missing concentrations remain, `superposition()` stops with `pknca_error_superposition_no_data`.
+- `method` and `auc.type` (case-sensitive) are checked for every input, even when the calculation needs neither interpolation nor extrapolation.
+- `auc.type = "AUClast"` and `"AUCall"` do not estimate `lambda.z`, so they succeed even when half-life cannot be estimated; only `"AUCinf"` estimates a half-life when `tau * n.tau > tlast`.
+- With `n.tau = Inf`, once every shifted timepoint is past the extrapolation start (`tlast` for `"AUCinf"` and `"AUClast"`, or the first post-`tlast` BLQ for `"AUCall"`), the remaining geometric tail is added in one step (zero for `"AUClast"` and `"AUCall"`). If any zero concentrations remain in the steady-state profile (for example, `auc.type = "AUClast"` when `tlast < tau`), `superposition()` emits `pknca_warning_superposition_zero_conc`.
+- Warnings, messages, and errors from `superposition()` on a `PKNCAconc` object reach the caller with their original condition classes on every platform.
+- Date-time sample times stop with `pknca_error_datetime_superposition`. Superposition requires numeric times; `PKNCAdata()` converts date-times to numeric times relative to the first dose.
 
 > **Limitation:** Superposition assumes linear PK. It should not be used for drugs with non-linear kinetics (e.g. Michaelis-Menten elimination, time-varying clearance, or saturable protein binding).
 

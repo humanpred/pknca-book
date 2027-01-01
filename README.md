@@ -2,14 +2,14 @@
 
 [![Render and deploy book](https://github.com/humanpred/pknca-book/actions/workflows/book.yml/badge.svg)](https://github.com/humanpred/pknca-book/actions/workflows/book.yml)
 
-A comprehensive **Quarto book** documenting the [PKNCA](https://github.com/humanpred/pknca) R package (≥ 0.13.0) with runnable examples throughout. Every parameter, option, and user-facing function is covered and verified against live PKNCA output; the underlying `pk.calc.*` calculation functions are indexed in the Developer Reference.
+A comprehensive **Quarto book** documenting the [PKNCA](https://github.com/humanpred/pknca) R package (≥ 1.0.0) with runnable examples throughout. Every parameter, option, and user-facing function is covered and verified against live PKNCA output; the underlying `pk.calc.*` calculation functions are indexed in the Developer Reference.
 
 **Live book:** https://humanpred.github.io/pknca-book/
 
 ## Build locally
 
 ```r
-# Install PKNCA 0.13.0 or later
+# Install PKNCA 1.0.0 or later
 remotes::install_github("humanpred/pknca")
 ```
 
@@ -59,7 +59,7 @@ open _book/index.html
 | [Architecture](dev/architecture.qmd) | Internal structure of PKNCA |
 | [Function dependencies](dev/function-deps.qmd) | Parameter dependency graph |
 
-## What's new in PKNCA 0.13.0
+## What's new in PKNCA 1.0.0
 
 See the book's [introduction](index.qmd) for the full list and the migration notes for breaking changes.  Highlights: parameter names that name their AUC basis (`cl.inf.obs`, `cav.last`; earlier names still work with a warning); automatic intervals rebuilt from the dosing regimen (breaking); ratios by rule and metabolite ratios (`mr.*`); secondary parameters (bioavailability `f.inf.obs` etc., ratios, renal clearance) in one run; bioequivalence (`be_assess()`); sparse NCA with standard parameter names, the delta-method AUC to infinity, and `sparse_bootstrap()`; dose-aware partial AUCs; data quality checks; date-time data and CDISC time references.
 

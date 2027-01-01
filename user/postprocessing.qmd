@@ -15,7 +15,7 @@ After `pk.nca()` you may need to:
 
 1. **Extract** results as a tidy data frame for further analysis
 2. **Exclude** specific results that failed QC (poor half-life fit, protocol deviation)
-3. **Normalize** parameters by dose (built-in `.dn` variants)
+3. **Normalize** parameters by dose (`.dn` variants) or by a covariate (`normalize()`, `normalize_by_col()`)
 4. **Summarize** with custom statistics, respecting exclusions
 5. **Report** with the `business.*` summary helper functions
 6. **Inspect** which concentrations each λz regression used, and the fitted line
@@ -66,6 +66,7 @@ df <- as.data.frame(o_nca)
 # start/end  — interval boundaries
 # PPTESTCD   — parameter code
 # PPORRES    — numeric result
+# PPANMETH   — analysis method (imputation, AUC method)
 # exclude    — NA if valid; character reason if excluded
 
 df |>
@@ -74,9 +75,40 @@ df |>
   arrange(subject)
 ```
 
-### Why a result is `NA` (≥ 0.13.0) {#why-a-result-is-na}
+### Wide format
 
-A parameter that is `NA` because of missing or unusable data says why in the `exclude` column: "All concentrations are missing" for `cmax`, `tmax`, `tlast`, and the other simple parameters, "AUC is zero or negative" for clearance, "Dose is missing" for the dose-based parameters, and so on. Everything calculated from such a result carries its reason, and when a result has more than one reason the text starts with the root cause and lists each reason once. Before 0.13.0 the `exclude` column of many of these `NA` results was empty. Here subject B has no measured concentration:
+`as.data.frame(o_nca, out_format = "wide")` returns one row per group and interval, with one column per parameter. When `filter_excluded = FALSE` (the default), excluded values stay in their columns and the `exclude` column summarizes all exclusion reasons for the row (listing the affected parameter names before each reason, separated by `"; "` — before 1.0.0, an interval with mixed exclusions split across multiple rows). Setting `filter_excluded = TRUE` removes excluded rows before widening, leaving `NA` in those parameter columns and in `exclude`:
+
+```{r}
+o_nca_wide_demo <- exclude(o_nca, FUN = exclude_nca_span.ratio(2))
+
+as.data.frame(o_nca_wide_demo, out_format = "wide", filter_requested = TRUE) |>
+  filter(subject %in% c("1", "2", "9")) |>
+  select(subject, auclast, half.life, aucinf.obs, exclude)
+
+as.data.frame(o_nca_wide_demo, out_format = "wide", filter_requested = TRUE,
+              filter_excluded = TRUE) |>
+  filter(subject %in% c("1", "2", "9")) |>
+  select(subject, auclast, half.life, aucinf.obs, exclude)
+```
+
+### Imputation-split intervals (≥ 1.0.0)
+
+When an interval specification splits one time window across rows that differ only in their imputation method, the results retain the imputation column automatically so `as.data.frame()`, `exclude()`, `summary()`, and CDISC `PPGRPID` keep each method's results distinct:
+
+```{r}
+iv_split <- data.frame(
+  start = c(0, 0), end = c(Inf, Inf),
+  cmax = c(TRUE, FALSE), auclast = c(FALSE, TRUE),
+  impute = c(NA_character_, "start_conc0")
+)
+o_nca_split <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = iv_split))
+summary(o_nca_split)
+```
+
+### Why a result is `NA` (≥ 1.0.0) {#why-a-result-is-na}
+
+A parameter that is `NA` because of missing or unusable data says why in the `exclude` column: "All concentrations are missing" for `cmax`, `tmax`, `tlast`, and the other simple parameters, "AUC is zero or negative" for clearance, "Dose is missing" for the dose-based parameters, and so on. Everything calculated from such a result carries its reason, and when a result has more than one reason the text starts with the root cause and lists each reason once. Before 1.0.0 the `exclude` column of many of these `NA` results was empty. Here subject B has no measured concentration:
 
 ```{r}
 d_conc_missing <- data.frame(
@@ -128,7 +160,7 @@ as.data.frame(o_nca_excl) |>
   select(subject, PPTESTCD, PPORRES, exclude)
 ```
 
-The function given as `FUN` (next section) is called once per group of results and must return either one value or one value per result row of the group; anything else is the `pknca_error_exclude_fun_length` error (≥ 0.13.0). A warning that the function signals reaches the caller with its class and fields intact (≥ 0.13.0), so it can be caught with `withCallingHandlers()`.
+The function given as `FUN` (next section) is called once per group of results and must return either one value or one value per result row of the group; anything else is the `pknca_error_exclude_fun_length` error (≥ 1.0.0). A warning that the function signals reaches the caller with its class and fields intact (≥ 1.0.0), so it can be caught with `withCallingHandlers()`.
 
 ### Rule-based exclusion functions
 
@@ -139,14 +171,30 @@ PKNCA provides ready-made rule functions to pass to `exclude(FUN=...)`. Unlike a
 | `exclude_nca_span.ratio(min.span.ratio)` | span.ratio < `min.span.ratio` (default from `PKNCA.options("min.span.ratio")`) |
 | `exclude_nca_min.hl.r.squared(min.hl.r.squared)` | half-life unadjusted R² < `min.hl.r.squared` (default from `PKNCA.options("min.hl.r.squared")`) |
 | `exclude_nca_min.hl.adj.r.squared(min.hl.adj.r.squared = 0.9)` | half-life adjusted R² < `min.hl.adj.r.squared` (stricter: adjusted for the number of points) |
-| `exclude_nca_max.aucinf.pext(max.aucinf.pext)` | %AUCextrap > `max.aucinf.pext` (default from `PKNCA.options("max.aucinf.pext")`) |
+| `exclude_nca_max.hl.tobit.residual(max.hl.tobit.residual = NA)` (≥ 1.0.0) | Tobit half-life residual SD > `max.hl.tobit.residual` (`NA` excludes nothing) |
+| `exclude_nca_max.hl.adj.tobit.residual(max.hl.adj.tobit.residual = NA)` (≥ 1.0.0) | Tobit half-life adjusted residual SD > `max.hl.adj.tobit.residual` (`NA` excludes nothing) |
+| `exclude_nca_max.aucinf.pext(max.aucinf.pext)` | %AUCextrap > `max.aucinf.pext` (default from `PKNCA.options("max.aucinf.pext")`); checks both plain (`aucpext.inf.obs`, `aucpext.inf.pred`) and IV bolus (`aucivpext.inf.obs`, `aucivpext.inf.pred`, ≥ 1.0.0) percent extrapolated |
 | `exclude_nca_tmax_0()` | Tmax at or before 0 (`tmax <= 0`); excludes every parameter of the interval. Use this, not `exclude_nca_tmax_early(0)`, to catch a Tmax of exactly 0 |
 | `exclude_nca_tmax_early(tmax_early = 0)` | Tmax strictly before `tmax_early` (`tmax < tmax_early`); excludes every parameter of the interval. With the default 0, only a negative Tmax is excluded |
 | `exclude_nca_count_conc_measured(min_count, exclude_param_pattern = ...)` | fewer than `min_count` measured concentrations; excludes the AUC-family parameters matching `exclude_param_pattern` |
 | `exclude_nca_by_param(parameter, min_thr = NULL, max_thr = NULL, affected_parameters = parameter)` (≥ 0.12.1) | the value of `parameter` falls outside `[min_thr, max_thr]`; excludes `affected_parameters` (default: `parameter` itself) |
-| `exclude_nca_tmax_coverage(min_subjects = 4, k_warn = 1.5, k_exclude = 3)` (≥ 0.13.0) | the subject has no sample within Tukey's outer fences around its group's Tmax values; excludes every result of the interval (subjects outside only the inner fences get a warning) |
+| `exclude_nca_tmax_coverage(min_subjects = 4, k_warn = 1.5, k_exclude = 3, range_tolerance = 0.1)` (≥ 1.0.0) | the subject has no sample within Tukey's outer fences around its group's Tmax values (widened by `range_tolerance`, default 10%); excludes every result of the interval (subjects outside only the inner fences get a warning) |
 
-`pknca_exclude_rules()` (≥ 0.13.0) lists these rules with their arguments, defaults, the options they use, and the parameters each can exclude. The Tmax-coverage rule and the rule listing are demonstrated in the [Data Quality Checks chapter](data-quality.qmd).
+Half-life QC rules (`exclude_nca_span.ratio()`, the R² rules, and the Tobit residual rules) exclude the λz family and parameters that depend on half-life directly (such as `aucinf.obs` and `vz.int.inf.*`), but do not exclude finite-interval AUCs or AUMCs (`aucint.inf.*`, `aumcint.inf.*`) or parameters that depend on half-life only through them (such as `cl.int.inf.*`, `cav.int.inf.*`, `mrt.int.inf.*`, `vss.int.inf.*`, and `f.int.*`; before 1.0.0 those were excluded too). The four half-life goodness-of-fit rules also verify that the results match the `hl_method` used to fit them, stopping with `pknca_error_exclude_halflife_method_mismatch` on a mismatch.
+
+When a built-in exclusion rule checks a parameter that is absent from the results (not requested in the intervals or removed by filtering), `exclude()` signals a single `pknca_warning_exclude_parameter_missing` warning (≥ 1.0.0) naming the missing parameter, the affected interval count, and the unchecked parameters (before 1.0.0 it silently skipped checking):
+
+```{r}
+o_tmp <- withCallingHandlers(
+  exclude(o_nca, FUN = exclude_nca_count_conc_measured(min_count = 3)),
+  pknca_warning_exclude_parameter_missing = function(w) {
+    cat(conditionMessage(w), "\n")
+    invokeRestart("muffleWarning")
+  }
+)
+```
+
+`pknca_exclude_rules()` (≥ 1.0.0) lists these rules with their arguments, defaults, the options they use, and the parameters each can exclude. The Tmax-coverage rule and the rule listing are demonstrated in the [Data Quality Checks chapter](data-quality.qmd).
 
 ```{r}
 # Exclude half-lives where span ratio < 2
@@ -197,7 +245,7 @@ summary(o_nca_span)
 
 ## Dose-normalized parameters
 
-PKNCA has built-in dose-normalized variants for several parameters. Request them in the interval — they are automatically computed as `parameter / dose`.
+PKNCA has built-in dose-normalized variants for several parameters. Request them in the interval — they are automatically computed as `parameter / totdose`, where `totdose` is the total dose administered in the interval.
 
 All available dose-normalized parameters, retrieved dynamically from the interval-column registry (`get.interval.cols()`):
 
@@ -212,7 +260,7 @@ data.frame(
 ) |> knitr::kable()
 ```
 
-Each `.dn` parameter is computed as `parameter / dose` where `dose` is the dose from the `PKNCAdose` object for that interval. The listing leaves out `cav.dn`, the deprecated earlier name of `cav.last.dn`. There are no dose-normalized renal clearances; divide `clr.*` by the dose with `pk.calc.dn()` (see the [Urine Excretion chapter](urine-excretion.qmd)). A dose of zero gives `NaN` with the reason "Dose is zero" when the parameter is also zero, and a missing dose gives `NA` with the reason "Dose is missing" (≥ 0.13.0).
+Each `.dn` parameter divides by `totdose` (the sum of doses in the interval, so multi-dose intervals work as well as single-dose intervals). Because `totdose` is a dependency, it appears as an intermediate parameter in unfiltered result tables (and wide or CDISC output unless `filter_requested = TRUE`). The listing leaves out `cav.dn`, the deprecated earlier name of `cav.last.dn`. There are no dose-normalized renal clearances; divide `clr.*` by the dose with `pk.calc.dn()` (see the [Urine Excretion chapter](urine-excretion.qmd)). A dose of zero gives `NA` with the reason `"Dose is zero"` (rather than `Inf` or `NaN`), and a missing dose gives `NA` with the reason `"Dose is missing"` (≥ 1.0.0).
 
 Request the `.dn` variants in the interval like any other parameter. `cav.last.dn` needs a finite interval end, like `cav.last`, so it is not requested in this interval to infinity:
 
@@ -221,19 +269,23 @@ dn_interval <- data.frame(
   start           = 0,
   end             = Inf,
   auclast         = TRUE,
-  auclast.dn      = TRUE,   # AUClast / dose
+  auclast.dn      = TRUE,   # AUClast / totdose
   aucinf.obs      = TRUE,
-  aucinf.obs.dn   = TRUE,   # AUCinf.obs / dose
-  aucinf.pred.dn  = TRUE,   # AUCinf.pred / dose
+  aucinf.obs.dn   = TRUE,   # AUCinf.obs / totdose
+  aucinf.pred.dn  = TRUE,   # AUCinf.pred / totdose
   cmax            = TRUE,
-  cmax.dn         = TRUE,   # Cmax / dose
-  cmin.dn         = TRUE,   # Cmin / dose
-  aumclast.dn     = TRUE,   # AUMClast / dose
-  clast.obs.dn    = TRUE,   # Clast.obs / dose
+  cmax.dn         = TRUE,   # Cmax / totdose
+  cmin.dn         = TRUE,   # Cmin / totdose
+  aumclast.dn     = TRUE,   # AUMClast / totdose
+  clast.obs.dn    = TRUE,   # Clast.obs / totdose
   half.life       = TRUE    # needed for aucinf.pred
 )
 
 o_nca_dn <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = dn_interval))
+
+# Intermediate totdose is included unless filter_requested = TRUE
+"totdose" %in% as.data.frame(o_nca_dn)$PPTESTCD
+"totdose" %in% as.data.frame(o_nca_dn, filter_requested = TRUE)$PPTESTCD
 
 as.data.frame(o_nca_dn) |>
   filter(PPTESTCD %in% c("auclast", "auclast.dn", "cmax", "cmax.dn",
@@ -243,9 +295,9 @@ as.data.frame(o_nca_dn) |>
   arrange(subject)
 ```
 
-### Custom normalization with `normalize()` (≥ 0.13.0)
+### Custom normalization with `normalize()` (≥ 1.0.0)
 
-For normalization by columns other than dose (e.g. body weight, body surface area), PKNCA 0.13.0 adds `normalize()`. You supply a `norm_table` data frame containing the grouping columns, a `normalization` value, and a `unit` for each group. With grouped data, every group of the results must be in `norm_table`, so no result rows are dropped silently; with ungrouped data, `norm_table` must have exactly one row.
+For normalization by columns other than dose (e.g. body weight, body surface area), `normalize()` divides selected parameters by a custom table. You supply a `norm_table` data frame containing the grouping columns, a `normalization` value, and a `unit` for each group. With grouped data, every group of the results must be in `norm_table`, so no result rows are dropped silently; with ungrouped data, `norm_table` must have exactly one row.
 
 ```{r}
 # Normalize AUClast and Cmax by body weight
@@ -270,9 +322,9 @@ df_bw_norm |>
 
 > `normalize()` returns **only** the normalized rows, under new parameter names — `auclast` becomes `auclast.bw`, `cmax` becomes `cmax.bw`. To keep both original and normalized values, bind the normalized rows onto the original results: `bind_rows(df_results, df_bw_norm)`.
 
-`normalize()` also accepts the `PKNCAresults` object itself. It then adds the normalized rows to the results and returns a `PKNCAresults` object holding both the original and the normalized parameters (marked as modified; see the provenance note in the [Regulatory chapter](regulatory.qmd)).
+`normalize()` also accepts the `PKNCAresults` object itself. It then adds the normalized rows to the results and returns a `PKNCAresults` object holding both the original and the normalized parameters.
 
-### Normalizing by a column of the concentration data (≥ 0.13.0)
+### Normalizing by a column of the concentration data (≥ 1.0.0)
 
 When the normalizing value is already a column of the concentration data, `normalize_by_col()` builds the normalization table from it. It takes a `PKNCAresults` object, the column name, and the unit (a fixed string or the name of a unit column), and returns a `PKNCAresults` object with the normalized parameters added. The Theoph concentration data carry body weight in `Wt`:
 
@@ -297,7 +349,7 @@ Subject 1 weighs 79.6 kg, so its `auclast.bw` is its `auclast` divided by 79.6. 
 
 ## Filtering and grouping results
 
-dplyr verbs work on `PKNCAresults` objects. `filter()` with expressions that use only group columns (the columns after the `|` in the `PKNCAconc()` formula) keeps the concentration data, dose data, and intervals in `$data` consistent with the remaining results (≥ 0.13.0); filters on other result columns (`PPTESTCD`, `PPORRES`, `exclude`) filter only the result table:
+dplyr verbs work on `PKNCAresults` objects. `filter()` with expressions that use only group columns (the columns after the `|` in the `PKNCAconc()` formula) keeps the concentration data, dose data, and intervals in `$data` consistent with the remaining results (≥ 1.0.0); filters on other result columns (`PPTESTCD`, `PPORRES`, `exclude`) filter only the result table:
 
 ```{r}
 o_nca_12 <- filter(o_nca, subject %in% c("1", "2"))
@@ -305,13 +357,11 @@ nrow(as.data.frame(o_nca_12))
 unique(as.character(as.data.frame(o_nca_12$data$conc)$subject))
 ```
 
-`group_vars()` on a `PKNCAresults` object includes the interval `start` and `end` with the group columns (≥ 0.13.0), so code that groups or joins results by `group_vars()` also matches on the interval:
+`group_vars()` on a `PKNCAresults` object includes the interval `start` and `end` with the group columns (and omits the subject column for sparse results, ≥ 1.0.0), so code that groups or joins results by `group_vars()` also matches on the interval:
 
 ```{r}
 group_vars(o_nca)
 ```
-
-A results object changed by `filter()`, `mutate()`, `exclude()`, or `normalize()` no longer passes `checkProvenance()`; see the [Regulatory chapter](regulatory.qmd#provenance-of-results).
 
 ---
 
@@ -324,14 +374,20 @@ A results object changed by `filter()`, `mutate()`, `exclude()`, or `normalize()
 | `drop_group` | the subject column | Group columns summarized over (removed from the rows of the table) |
 | `drop_param` | none | Parameters left out of the table |
 | `summarize_n` | `NA` (add `N` when there is a subject column) | Add a column `N` with the number of subjects |
+| `pretty_names` | `NULL` (`TRUE` when units are present, `FALSE` otherwise) | Format column headers with standardized pretty names (e.g., `Half-life`, `AUCinf,obs`, `AUCpext (based on AUCinf,obs)`, and `$\lambda_z$` math notation) instead of raw parameter codes |
 | `not_requested` | `"."` | Text for a parameter not requested in an interval |
 | `not_calculated` | `"NC"` | Text for a requested parameter whose summary is `NA` |
 
 ```{r}
 summary(o_nca, drop_param = c("adj.r.squared", "span.ratio"), summarize_n = FALSE)
+summary(o_nca, pretty_names = TRUE, drop_param = c("adj.r.squared", "span.ratio"))
 ```
 
-When the summary shows the not-calculated text, the caption explains it (≥ 0.13.0). Here, a span-ratio threshold of 20 excludes every half-life, so the λz-dependent parameters are not calculated:
+Parameter pretty names and descriptions were standardized in 1.0.0 (sentence case, `$\lambda_z$` math notation, `"based on"` qualifiers, and distinct labels), so scripts or report templates that match `summary()` column headers from 0.12.1 by exact text may need updating.
+
+Options used during summarization (such as `max.missing`) are taken from `PKNCAdata(options = )` first, with all other options read from the current `PKNCA.options()` at summary time rather than from the snapshot recorded during `pk.nca()`. Similarly, `pk.business()` honors an explicit `max.missing` argument rather than overwriting it with the global option.
+
+When the summary shows the not-calculated text, the caption explains it (≥ 1.0.0). Here, a span-ratio threshold of 20 excludes every half-life, so the λz-dependent parameters are not calculated:
 
 ```{r}
 summary(exclude(o_nca, FUN = exclude_nca_span.ratio(20)))
@@ -364,7 +420,7 @@ PKNCA.set.summary(
 summary(o_nca)
 ```
 
-`PKNCA.set.summary()` also has a `spread_for` argument (≥ 0.13.0) that summarizes one parameter with the spread taken from another parameter's results; PKNCA uses it to show a sparse AUClast as the estimate with its standard error (see the [Sparse NCA chapter](sparse.qmd)). `PKNCA.set.summary(reset = TRUE)` removes every summary instruction and, since that can break `summary()`, warns (≥ 0.13.0); restore individual parameters as below instead.
+`PKNCA.set.summary()` also has a `spread_for` argument (≥ 1.0.0) that summarizes one parameter with the spread taken from another parameter's results; PKNCA uses it to show a sparse AUClast as the estimate with its standard error (see the [Sparse NCA chapter](sparse.qmd)). `PKNCA.set.summary(reset = TRUE)` removes every summary instruction and, since that can break `summary()`, warns (≥ 1.0.0); restore individual parameters as below instead.
 
 Restore the defaults — `business.geomean`/`business.geocv` for `auclast` and
 `business.median`/`business.range` for `tmax` (the `business.*` helpers are
@@ -416,7 +472,7 @@ data.frame(
 )
 ```
 
-The `business.*` functions return `NA` for an empty input (≥ 0.13.0), rather than an error, so a summary group with no included values gives `NC` instead of stopping:
+The `business.*` functions return `NA` for an empty input (≥ 1.0.0), rather than an error, so a summary group with no included values gives `NC` instead of stopping:
 
 ```{r}
 business.geomean(numeric(0))
@@ -440,7 +496,7 @@ summary(o_nca)
 
 ## Inspecting the terminal regression window
 
-`get_halflife_points()` returns a logical vector aligned with the original concentration data — `TRUE` if that observation was used in the λz regression, `FALSE` if it was available but excluded, `NA` if half-life was not computed for that interval. In PKNCA ≥ 0.13.0 it also accepts a `PKNCAdata` object directly, handles `start ≠ 0` intervals correctly, and sets points outside any interval to `NA`. For how PKNCA selects the regression points, see the [Half-Life Calculation vignette](https://humanpred.github.io/pknca/articles/v06-half-life-calculation.html).
+`get_halflife_points()` returns a logical vector aligned with the original concentration data — `TRUE` if that observation was used in the λz regression, `FALSE` if it was available but excluded, `NA` if half-life was not computed for that interval. In PKNCA ≥ 1.0.0 it also accepts a `PKNCAdata` object directly, handles `start ≠ 0` intervals and sparse PK data, sets points outside any interval to `NA`, and marks missing, BLQ, pre-dose points, and failed or excluded half-life fits as `FALSE` (including under `include_half.life` and Tobit). For how PKNCA selects the regression points, see the [Half-Life Calculation vignette](https://humanpred.github.io/pknca/articles/v06-half-life-calculation.html).
 
 Because the example analysis requested `half.life`, `o_nca` already carries the λz fits:
 
@@ -451,11 +507,11 @@ table(hl_used, useNA = "always")
 ```
 
 ```{r}
-# >= 0.13.0: a PKNCAdata object is accepted directly (no need to run pk.nca first)
+# >= 1.0.0: a PKNCAdata object is accepted directly (no need to run pk.nca first)
 head(get_halflife_points(o_data))
 ```
 
-`get_halflife_fit()` (≥ 0.13.0) returns the fitted terminal line of each interval (intercept and slope on the natural-log scale, and the first and last times used), and `get_halflife_curve()` (≥ 0.13.0) returns predicted concentrations along it, by default `n = 50` points from the first time used, extrapolated to the end of the interval's data (`extrapolate_later = TRUE`):
+`get_halflife_fit()` (≥ 1.0.0) returns the fitted terminal line of each interval (intercept and slope on the natural-log scale, and the first and last times used), and `get_halflife_curve()` (≥ 1.0.0) returns predicted concentrations along it, by default `n = 50` points from the first time used, extrapolated to the end of the interval's data (`extrapolate_later = TRUE`):
 
 ```{r}
 get_halflife_fit(o_nca) |> filter(subject == "1")
@@ -486,10 +542,10 @@ ggplot(subj1_conc, aes(x = time, y = conc, colour = in_lambda_z)) +
 
 ## Imputation methods
 
-Imputation is a pre-calculation step, not a post-processing step. It is specified before `pk.nca()` runs via the `impute` argument to `PKNCAdata()` — either a method name applied to every interval, or the name of a column in the intervals data frame holding per-interval methods. See the [Concentration Imputation chapter](imputation.qmd) for the built-in strategies, chaining, custom methods, and a side-by-side comparison.
+Imputation is a pre-calculation step, not a post-processing step. It is specified before `pk.nca()` runs via an imputation column in the intervals data frame or the `impute` argument to `PKNCAdata()` (per-row column values take precedence and fall back to `impute` where missing or empty). See the [Concentration Imputation chapter](imputation.qmd) for the built-in strategies, chaining, custom methods, and a side-by-side comparison.
 
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_*()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_by_param()](https://humanpred.github.io/pknca/reference/exclude_nca_by_param.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [normalize()](https://humanpred.github.io/pknca/reference/normalize.html) · [normalize_by_col()](https://humanpred.github.io/pknca/reference/normalize_by_col.html) · [PKNCA.set.summary()](https://humanpred.github.io/pknca/reference/PKNCA.set.summary.html) · [business.*()](https://humanpred.github.io/pknca/reference/business.mean.html) · [get_halflife_points()](https://humanpred.github.io/pknca/reference/get_halflife_points.html) · [get_halflife_fit()](https://humanpred.github.io/pknca/reference/get_halflife_fit.html) · [get_halflife_curve()](https://humanpred.github.io/pknca/reference/get_halflife_curve.html) · [exclude_nca_tmax_coverage()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [pknca_exclude_rules()](https://humanpred.github.io/pknca/reference/pknca_exclude_rules.html) · [filter()](https://humanpred.github.io/pknca/reference/filter.PKNCAresults.html) · [group_vars()](https://humanpred.github.io/pknca/reference/group_vars.PKNCAconc.html) · [checkProvenance()](https://humanpred.github.io/pknca/reference/checkProvenance.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html) · [pk.calc.dn()](https://humanpred.github.io/pknca/reference/pk.calc.dn.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_*()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [exclude_nca_by_param()](https://humanpred.github.io/pknca/reference/exclude_nca_by_param.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [get.interval.cols()](https://humanpred.github.io/pknca/reference/get.interval.cols.html) · [normalize()](https://humanpred.github.io/pknca/reference/normalize.html) · [normalize_by_col()](https://humanpred.github.io/pknca/reference/normalize_by_col.html) · [PKNCA.set.summary()](https://humanpred.github.io/pknca/reference/PKNCA.set.summary.html) · [pk.business()](https://humanpred.github.io/pknca/reference/pk.business.html) · [business.*()](https://humanpred.github.io/pknca/reference/business.mean.html) · [get_halflife_points()](https://humanpred.github.io/pknca/reference/get_halflife_points.html) · [get_halflife_fit()](https://humanpred.github.io/pknca/reference/get_halflife_fit.html) · [get_halflife_curve()](https://humanpred.github.io/pknca/reference/get_halflife_curve.html) · [exclude_nca_tmax_coverage()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [pknca_exclude_rules()](https://humanpred.github.io/pknca/reference/pknca_exclude_rules.html) · [filter()](https://humanpred.github.io/pknca/reference/filter.PKNCAresults.html) · [group_vars()](https://humanpred.github.io/pknca/reference/group_vars.PKNCAconc.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html) · [pk.calc.dn()](https://humanpred.github.io/pknca/reference/pk.calc.dn.html)
 :::

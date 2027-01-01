@@ -8,7 +8,7 @@ library(dplyr)
 conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
 ```
 
-Clinical data usually record sample and dose times as dates and clock times (SDTM `PCDTC` and `EXSTDTC`), not as hours since the first dose. Starting with PKNCA 0.13.0, concentration and dose times may be date-times (`POSIXct`) or dates (`Date`), and PKNCA does the conversion to elapsed time itself (≥ 0.13.0):
+Clinical data usually record sample and dose times as dates and clock times (SDTM `PCDTC` and `EXSTDTC`), not as hours since the first dose. Concentration and dose times may be date-times (`POSIXct`) or dates (`Date`), and PKNCA converts them to elapsed time itself (≥ 1.0.0):
 
 - `PKNCAconc()`, `PKNCAdose()`, and `PKNCAdata()` keep the date-times as they are.
 - `pk.nca()` converts them to numeric time relative to a **time reference** for each group: the first included dose, or the first concentration when a group has no dose.
@@ -120,7 +120,7 @@ as.data.frame(o_nca_day) |>
 
 This differs from numeric input. With numeric times, the times are already in `timeu`, so the results are calculated in `timeu` and `timeu_pref` converts them afterward into `PPSTRES`/`PPSTRESU` (see the [Units chapter](units.qmd)).
 
-`pknca_difftime_to_unit()` (≥ 0.13.0) is the conversion that `pk.nca()` applies, exported for preparing data yourself, for example a collection duration computed as the difference of two date-times:
+`pknca_difftime_to_unit()` (≥ 1.0.0) is the conversion that `pk.nca()` applies, exported for preparing data yourself, for example a collection duration computed as the difference of two date-times:
 
 ```{r}
 collection_start <- as.POSIXct("2026-03-02 08:00", tz = "UTC")
@@ -129,7 +129,7 @@ pknca_difftime_to_unit(collection_end - collection_start, unit = "hr")
 pknca_difftime_to_unit(as.difftime(36, units = "hours"), unit = "day")
 ```
 
-It accepts only a `difftime` (`pknca_error_difftime_not_difftime` otherwise, since a plain number has no unit to convert from); give a number its unit first with `as.difftime()`. Hours need no conversion; any other unit needs the units package.
+It accepts only a `difftime` (`pknca_error_difftime_not_difftime` otherwise, since a plain number has no unit to convert from); give a number its unit first with `as.difftime()`. Base-R `difftime` units (`"secs"`, `"mins"`, `"hours"`, `"days"`, `"weeks"`) and common spellings (`"sec"`, `"s"`, `"min"`, `"minute"`, `"minutes"`, `"hr"`, `"h"`, `"hour"`, `"day"`, `"wk"`, `"week"`) work without the `units` package; any other time unit (such as `"ms"` or `"year"`) needs `units` (≥ 1.1-0). `time_calc()` accepts the same base-R spellings for `POSIXt` and `difftime` inputs without `units` (and rejects `"auto"` or unrecognized strings such as `"hrs"`).
 
 ---
 
@@ -165,7 +165,7 @@ o_dose_md <- PKNCAdose(d_dose_md, dose ~ dose_dtc | Subject, doseu = "mg")
 
 ---
 
-## Intervals given as date-times (≥ 0.13.0)
+## Intervals given as date-times (≥ 1.0.0)
 
 With date-time data (see also the date-time section of the [Interval Selection and Parameter Catalog chapter](intervals.qmd)), manually specified intervals may be numeric times relative to the time reference (in the analysis time unit) or date-times. A date-time interval is converted relative to the reference of the group it applies to, when `pk.nca()` runs. Here each subject's interval is its fifth dosing interval, given by clock time:
 
@@ -198,7 +198,7 @@ The 09:00 window starts at subject 2's fifth dose (96 hours) but one hour after 
 
 ---
 
-## Time references in CDISC output (≥ 0.13.0)
+## Time references in CDISC output (≥ 1.0.0)
 
 `as.data.frame(out_format = "cdisc")` gives every result row its time point reference as SDTMIG 3.4 defines it:
 
