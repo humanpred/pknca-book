@@ -64,9 +64,15 @@ For bioavailability, IV data serve as the reference against which extravascular 
 
 ## What's new in 1.0.0
 
-PKNCA 1.0.0 changes default automatic intervals, imputation, partial AUCs, IV bolus C0 calculations, automatic units and volume/clearance standardization, and parameter names (including `cl.inf.obs`, `aucpext.inf.obs`, `cav.last`, and `f.inf.obs`). It also adds dosing-regimen detection, cross-interval secondary parameters and ratios, bioequivalence assessment, Tobit half-life, unbound concentrations, date-time inputs, CDISC SDTM PP output, and faster calculations across the workflow.
+PKNCA 1.0.0 updates core NCA defaults and adds major new analysis workflows.
 
-If you are upgrading from PKNCA 0.12.1, start with [Changes from PKNCA 0.12.1 to 1.0.0](user/changes-1.0.0.qmd) for a summary of what changes, runnable before-and-after examples, and migration tables for renamed parameters and condition classes.
+- Single-dose automatic intervals use zero to infinity with time-zero imputation.
+- Parameter names state their AUC basis, and bare `f` errors.
+- Units standardize volumes and clearances automatically with built-in CDISC output.
+- Partial AUCs, multiple-dose intervals, and IV bolus C0 calculations are updated.
+- Adds bioequivalence, secondary ratios, Tobit half-life, unbound parameters, and date-times.
+
+See [Changes from PKNCA 0.12.1 to 1.0.0](user/changes-1.0.0.qmd) for full details and migration tables.
 
 ---
 
