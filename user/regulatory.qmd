@@ -296,13 +296,13 @@ Together, `PKNCA.options()`, `sessionInfo()`, and `renv` provide the three layer
 
 ### Provenance of results
 
-PKNCA objects carry a `"provenance"` attribute (set by `addProvenance()`) recording the creation date/time, `sessionInfo()`, and `Sys.info()`:
+PKNCA objects carry a `"provenance"` attribute that records when the object was created, the R session (`sessionInfo()`), and the system (`Sys.info()`, which includes the user and computer names):
 
 ```{r provenance}
-attr(o_nca, "provenance")
+names(attr(o_nca, "provenance"))
 ```
 
-Applying unit conversions to a `PKNCAresults` object preserves its existing provenance rather than creating a new one. `checkProvenance()` is defunct in PKNCA 1.0.0 because provenance no longer stores an object hash; rely on script reproducibility (`PKNCA.options()`, `sessionInfo()`, and `renv`) to verify that reported numbers reproduce from source data.
+The record describes the run; it does not show whether an object was changed afterwards (`checkProvenance()` is defunct because the record no longer holds a hash of the object). For a submission, keep the script with its options (`PKNCA.options()`), `sessionInfo()`, and `renv` lock file, so that the reported numbers can be reproduced from the source data, and record the exclusions in the script.
 
 
 ---
