@@ -73,7 +73,7 @@ Missing values are allowed. A column that is entirely `NA` of any class (for exa
 ```{r}
 d_no_lloq <- d_conc |> mutate(lloq = NA)
 o_conc_no_lloq <- PKNCAconc(d_no_lloq, conc ~ Time | Subject, lloq = "lloq")
-class(o_conc_no_lloq$data$lloq)
+class(as.data.frame(o_conc_no_lloq)$lloq)
 ```
 
 ### Half-life point-selection columns (≥ 0.13.0)

@@ -538,7 +538,7 @@ d_conc_vr <- d_conc |>
 d_dose_vr <- data.frame(Subject = "1", time = c(0, 0.5), dose = c(10, 15), rate = c(20, 10))
 o_dose_vr <- PKNCAdose(d_dose_vr, dose ~ time | Subject,
                        route = "intravascular", rate = "rate")
-o_dose_vr$data
+as.data.frame(o_dose_vr)
 
 o_nca_vr <- pk.nca(PKNCAdata(
   PKNCAconc(d_conc_vr, conc ~ time | Subject),

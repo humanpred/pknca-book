@@ -302,7 +302,7 @@ dplyr verbs work on `PKNCAresults` objects. `filter()` with expressions that use
 ```{r}
 o_nca_12 <- filter(o_nca, subject %in% c("1", "2"))
 nrow(as.data.frame(o_nca_12))
-unique(as.character(o_nca_12$data$conc$data$subject))
+unique(as.character(as.data.frame(o_nca_12$data$conc)$subject))
 ```
 
 `group_vars()` on a `PKNCAresults` object includes the interval `start` and `end` with the group columns (≥ 0.13.0), so code that groups or joins results by `group_vars()` also matches on the interval:
