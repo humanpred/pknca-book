@@ -9,7 +9,7 @@ book:
   title: "PKNCA: Noncompartmental Analysis in R"
   author: "Teun M. Post"
   date: today
-  description: "A comprehensive guide to the PKNCA R package (≥ 0.13.0) — covering every function, parameter, and workflow with runnable examples."
+  description: "A comprehensive guide to the PKNCA R package (≥ 1.0.0) — covering every function, parameter, and workflow with runnable examples."
   repo-url: https://github.com/humanpred/pknca-book
   repo-actions: [issue, edit]
   favicon: ""
@@ -23,6 +23,7 @@ book:
         href: https://humanpred.github.io/pknca/
   chapters:
     - index.qmd
+    - user/changes-1.0.0.qmd
     - part: "User Guide"
       chapters:
         - user/workflow.qmd

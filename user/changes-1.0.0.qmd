@@ -1,0 +1,593 @@
+---
+title: "Changes from PKNCA 0.12.1 to 1.0.0"
+---
+
+```{r setup, include=FALSE}
+library(PKNCA)
+library(dplyr)
+conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
+```
+
+PKNCA 1.0.0 changes default intervals, imputation, partial AUCs, IV bolus calculations, units, parameter names, and results tables, and adds bioequivalence, secondary parameters, Tobit half-life, unbound concentrations, date-time support, and CDISC output. This chapter explains what changes for an analyst moving from PKNCA 0.12.1 to 1.0.0. For the full changelog, see the package [NEWS](https://humanpred.github.io/pknca/news/index.html).
+
+In the examples below, PKNCA 1.0.0 outputs are computed live; comparison numbers from PKNCA 0.12.1 are given in the text.
+
+## At a glance
+
+| What changes | Who is affected | What to do |
+|---|---|---|
+| [Automatic intervals and default parameters](#automatic-intervals-and-interval-tools) | Anyone calling `PKNCAdata()` without `intervals` | Expect one `[0, Inf]` single-dose interval with imputation, `aucint.inf.obs` for dosing intervals, and `auciv*` for IV bolus; pass explicit intervals or `auto.interval.method = "legacy"` to keep 0.12.1 lists |
+| [Dosing interval `tau` assumes hours](#multiple-dosing-and-tau) | Multiple-dose studies without `timeu` or with slightly off-schedule doses | Supply `timeu` to `PKNCAconc()` if times are not in hours; review `tau` warnings |
+| [Non-zero interval `ctrough`, `cstart`, and `aumcint.*`](#multiple-dosing-and-tau) | Multiple-dose intervals starting after time 0 | Expect corrected `ctrough`, `cstart`, and `aumcint.*` values |
+| [Partial AUCs are dose-aware and use imputation](#partial-aucs) | Analyses requesting `aucint.*` with dosing data or imputation | Drop deprecated `.dose` suffixes; review updated interval AUCs and `PPANMETH` |
+| [IV bolus `c0`, `auciv*`, and `aucivpbext.*`](#iv-dosing-and-c0) | IV bolus studies, especially with predose troughs or no time-0 sample | Expect back-extrapolated `c0` when a dose-time sample is ≤ C1, numeric `auciv*` without a time-0 row, and `NA` for `aucivpbext.*` without a measured time-0 sample |
+| [Start imputation and `NA` start rows](#imputation) | Intervals starting after time 0, profiles with `conc = NA` at interval start, or split-imputation intervals | Review AUCs on non-zero start intervals and missed start samples; expect an `impute` column when rows split by imputation |
+| [Automatic units and volume/clearance standardization](#units) | Analyses declaring units on `PKNCAconc()`/`PKNCAdose()` or calling `pknca_units_table()` | Expect automatic `PPSTRES`/`PPSTRESU` in `"L"` and `"L/<time>"` (or `"mL/kg"`), and `"unitless"` for `span.ratio` and `ptr`; set `auto_convert_units = FALSE` to disable |
+| [Renamed parameters and `f` error](#renamed-parameters-and-stricter-checks) | Hand-made interval tables and scripts matching old `PPTESTCD` names | Rename interval columns with `pknca_parameter_renames()`, replace `f` with `f.inf.obs`, and see [Updating old code](#updating-old-code) |
+| [Extra interval columns and existing `route`/`duration` columns](#renamed-parameters-and-stricter-checks) | Scripts assigning extra columns to `data$intervals` or passing dosing data with a `route` or `duration` column | List extra columns in `keep_interval_cols`; pass `route`/`duration` explicitly to `PKNCAdose()` to override non-PKNCA columns |
+| [`NA` results carry exclusion reasons](#excluded-results-and-data-quality) | Pipelines using `as.data.frame(filter_excluded = TRUE)` or half-life `exclude_nca_*()` rules | Expect fewer `NA` rows under `filter_excluded = TRUE`; request metrics checked by exclusion rules; note half-life rules no longer exclude `aucint.inf.*` |
+| [Wide results, `PPANMETH`, `totdose`, and `summary()` headers](#results-tables-and-summaries) | Scripts reading wide tables, `summary()` pretty headers, or unfiltered `*.dn`/`fe` outputs | Expect 1 row per interval in wide output, a `PPANMETH` column, `totdose` in unfiltered `*.dn`/`fe` results (`filter_requested = TRUE` hides it), and updated pretty headers |
+
+---
+
+## Changes that affect common analyses
+
+### Automatic intervals and interval tools
+
+When you omit `intervals` in `PKNCAdata()`, PKNCA 1.0.0 chooses intervals and imputation from the dosing context (`"single"`, `"first_dose"`, `"multiple"`, `"steady_state"`). Single-dose data now get one `[0, Inf]` interval with `start_predose_conc0` imputation instead of `[0, 24]` plus `[0, Inf]` with no imputation, removing the assumption that time is in hours. Defaults add `count.conc`, `aucpext.inf.obs`, and `cl.inf.obs` (plus `c0`/`auciv*` for IV bolus or `ceoi` for finite IV infusions) and move `tlag` and `aucint.last` to the `"uncommon"` tier. Repeated dosing treats the first recorded dose as `"first_dose"` (omitting half-life, trough, and clearance from reporting while still fitting half-life for `aucint.inf.obs`), replaces `auclast` with `aucint.inf.obs`, and adds `cl.int.*` only at steady state. Boundary matching now allows a 5% backward tolerance (`auto.interval.tolerance`), last-dose intervals no longer span an early final dose, and undosed groups warn instead of aborting. New helpers `pknca_interval_table()`, `pknca_presets()`, `interval_add_param()`, and `interval_add_impute()` build and edit interval tables.
+
+**What to do.** Pass explicit intervals for `0–24` `auclast`, `tlag`, or `aucint.last`, or set `PKNCA.options(auto.interval.method = "legacy")` for 0.12.1 parameter lists.
+
+```{r auto-intervals}
+d_th1 <- as.data.frame(datasets::Theoph) |> filter(Subject == "1")
+d_dose1 <- data.frame(Subject = "1", Dose = d_th1$Dose[1] * d_th1$Wt[1], Time = 0)
+
+o_data_auto <- PKNCAdata(
+  PKNCAconc(d_th1, conc ~ Time | Subject),
+  PKNCAdose(d_dose1, Dose ~ Time | Subject)
+)
+o_nca_auto <- pk.nca(o_data_auto)
+as.data.frame(o_nca_auto, filter_requested = TRUE) |>
+  select(start, end, PPTESTCD, PPORRES)
+```
+
+In 0.12.1, this call built `[0, 24]` (`auclast = 92.4`) and `[0, Inf]` (`cmax = 10.5`, `tmax = 1.12`, `half.life = 14.3`, `aucinf.obs = 215`). Without the `Time = 0` row, 0.12.1 returned `NA` for both AUCs; 1.0.0 imputes time 0 and gives `auclast = 147` and `aucinf.obs = 215`.
+
+See [Automatic Intervals and Dosing Regimens](auto-intervals.qmd) and [Interval Selection](intervals.qmd).
+
+---
+
+### Multiple dosing and `tau`
+
+`find.tau()` now calls the new `find.dose.regimen()`, which splits dose times into regimen segments, detects repeating cycles (such as TID with an overnight gap), tolerates minor dosing jitter, and snaps to nominal intervals (Q4H to Q12W). `PKNCAdata()`, `choose.auc.intervals()`, and `pk.nca()` use `timeu` when snapping and assume unitless times are in hours, warning on irregular dosing, non-nominal intervals, or regimen changes.
+
+Three multiple-dose calculations also changed: `ctrough`, `cstart`, and `aumcint.*` now use relative interval bounds instead of failing on `start > 0`; steady-state `mrt.md.inf.*` and `vss.md.inf.*` now run in `pk.nca()` using detected `tau` or an interval `tau` column; and floating-point rounding at non-zero interval bounds and dosing events snaps to exact times, preventing spurious `NA`s in `auclast`, `ctrough`, `cstart`, and `half.life`.
+
+**What to do.** Pass `timeu` to `PKNCAconc()` if times are not in hours (or set `tau.choices` / `timeu = NA`). Add a `tau` column to intervals when requesting `mrt.md.*` or `vss.md.*` with only one dose row.
+
+```{r multiple-dose-tau}
+find.dose.regimen(c(0, 24.3, 47.8, 72.1))
+
+d_md <- data.frame(
+  subject = "1",
+  time = c(0, 1, 4, 12, 24, 25, 28, 36, 48),
+  conc = c(0, 8, 5, 2, 1, 9, 6, 3, 1.5)
+)
+d_md_dose <- data.frame(subject = "1", time = c(0, 24), dose = 100)
+o_md <- pk.nca(PKNCAdata(
+  PKNCAconc(d_md, conc ~ time | subject),
+  PKNCAdose(d_md_dose, dose ~ time | subject),
+  intervals = data.frame(start = 24, end = 48, cstart = TRUE, ctrough = TRUE)
+))
+as.data.frame(o_md) |> select(start, end, PPTESTCD, PPORRES)
+```
+
+In 0.12.1, `find.tau(c(0, 24.3, 47.8, 72.1))` returned `NA`, and `[24, 48]` returned `cstart = 1.5` and `ctrough = NA`.
+
+See [Multiple-Dose and Steady-State](multiple-dose.qmd) and [Automatic Intervals and Dosing Regimens](auto-intervals.qmd).
+
+---
+
+### Partial AUCs
+
+Every `aucint.*` and `aumcint.*` parameter is now dose-aware when dosing data are supplied: integration stops at the first dose at or after interval end so post-dose samples are never interpolated backward into the interval. The `.dose` variants (`aucint.last.dose`, etc.) are deprecated aliases of the base names, and spurious interpolation warnings for unrequested times are gone.
+
+In addition, `conc.blq` rules run separately per dose profile so a zero trough between doses is not dropped as a middle BLQ; interval AUCs apply the interval's imputation; and all-missing intervals return `NA` (`"No data for AUC calculation"`) instead of `0`. `aucint.inf.*` now reports on intervals ending at or before Tlast even when half-life fails or is excluded, and falls back to `AUCall` (noted in `PPANMETH`) past Tlast when half-life cannot be estimated. Average concentrations now include `cav.last`, `cav.all`, and `cav.int.*`.
+
+**What to do.** Drop `.dose` suffixes, review `aucint.*` values where dosing data or imputation apply, and check `PPANMETH` to distinguish half-life extrapolation from `AUCall` fallback.
+
+```{r partial-aucs}
+d_pauc <- data.frame(
+  subject = "1",
+  time = c(0, 1, 4, 8, 12, 25, 28, 36, 48),
+  conc = c(0, 10, 7, 4, 2, 11, 8, 4.5, 2.2)
+)
+o_pauc <- pk.nca(PKNCAdata(
+  PKNCAconc(d_pauc, conc ~ time | subject),
+  PKNCAdose(d_md_dose, dose ~ time | subject),
+  intervals = data.frame(start = 0, end = 24, aucint.last = TRUE)
+))
+as.data.frame(o_pauc) |> select(start, end, PPTESTCD, PPORRES, PPANMETH)
+```
+
+In 0.12.1, `aucint.last` over `[0, 24]` interpolated across the 24 h dose and returned `137` (`aucint.last.dose` returned `75.2`); 1.0.0 stops at `Tlast = 12` and returns `63.2`.
+
+See [AUC Methods](auc-methods.qmd) and [Dose-Aware Interpolation](dose-aware-interpolation.qmd).
+
+---
+
+### IV dosing and C0
+
+For single IV bolus dosing, `c0` now uses a nonzero concentration measured at the dose time only when it exceeds the first post-dose sample (`c0_above_c1`); otherwise it treats that sample as a predose trough and back-extrapolates after `conc.blq`/`conc.na` cleaning. Single-bolus `aucivlast`, `aucivinf.obs`, `aumcivlast`, and related parameters no longer require a measured time-0 sample (back-extrapolated C0 supplies it) and now honor per-analysis `PKNCAdata(options = list(auc.method = ...))`. Single-bolus `mrt.iv.*`, `vss.iv.*`, and `deg.fluc` now use the C0-back-extrapolated AUC, AUMC, and `cav.iv.last` basis.
+
+Automatic IV bolus intervals now select the `c0`/`auciv*`/`cl.iv.*` family, adding `aucivpext.inf.obs` and `aucivpext.inf.pred` (checked by `exclude_nca_max.aucinf.pext()`). Conversely, `aucivpbext.*` now requires a *measured* time-0 sample and returns `NA` when time 0 is only imputed. Automatic IV infusion intervals include `ceoi` for finite infusions and omit it for continuous infusions lasting through the last sample.
+
+<!-- IV-RULE: fill in -->
+
+**What to do.** Review updated IV bolus `c0`, `auciv*`, `mrt.iv.*`, `vss.iv.*`, and `deg.fluc` values; expect `NA` for `aucivpbext.*` without a measured time-0 sample.
+
+```{r iv-bolus}
+as.numeric(pk.calc.c0(conc = c(0.5, 2.0, 1.2), time = c(0, 0.25, 0.5)))
+
+d_indo1 <- as.data.frame(datasets::Indometh) |> filter(Subject == "1")
+d_dose_indo1 <- data.frame(Subject = "1", dose = 25, time = 0)
+o_indo <- pk.nca(PKNCAdata(
+  PKNCAconc(d_indo1, conc ~ time | Subject),
+  PKNCAdose(d_dose_indo1, dose ~ time | Subject, route = "intravascular")
+))
+as.data.frame(o_indo) |>
+  filter(PPTESTCD %in% c("c0", "aucivlast", "aucivinf.obs", "aucivpbext.inf.obs", "aucivpext.inf.obs", "cl.iv.inf.obs")) |>
+  select(impute, PPTESTCD, PPORRES, exclude)
+```
+
+In 0.12.1, `pk.calc.c0(c(0.5, 2.0, 1.2), c(0, 0.25, 0.5))` returned `0.5`, and unimputed `Indometh` Subject 1 returned `NA` for `aucivlast`, `aucivinf.obs`, and `mrt.iv.obs` (`c0 = 2.39`).
+
+See [Intravascular Administration](intravascular.qmd).
+
+---
+
+### Imputation
+
+Automatic intervals now apply context-specific imputation (`start_predose_conc0` for single-dose and first-dose intervals, `start_cmin` for later pre-steady-state intervals, and `start_predose` at steady state), where 0.12.1 applied none. The new `start_predose_conc0` shifts a predose sample when available, imputes 0 when none exists, and preserves a measured start concentration. For IV bolus data, `c0` is always evaluated on unimputed data; when an interval splits into rows differing only in imputation method, results retain the `impute` column so `summary()`, `exclude()`, and CDISC `PPGRPID` keep them distinct.
+
+Three fixes also move imputed results: `start_predose` and `start_predose_conc0` measure `max_shift` back from the interval start rather than time 0; with default `conc.na = "drop"`, `start_*` methods drop an `NA` concentration row at interval start on plasma profiles before imputing; and `aucint.*`/`aumcint.*` now apply the interval's imputation.
+
+**What to do.** Review AUCs for unmeasured start samples, non-zero start intervals using `start_predose`, and missed (`NA`) start rows; expect an `impute` column on split-imputation results.
+
+```{r imputation-na-start}
+d_na0 <- rbind(
+  data.frame(Subject = "1", Wt = 79.6, Dose = 4.02, Time = -0.1, conc = 0.5),
+  d_th1 |> mutate(conc = ifelse(Time == 0, NA, conc))
+)
+o_imp <- pk.nca(PKNCAdata(
+  PKNCAconc(d_na0, conc ~ Time | Subject),
+  PKNCAdose(d_dose1, Dose ~ Time | Subject),
+  intervals = data.frame(start = 0, end = Inf, cstart = TRUE, auclast = TRUE),
+  impute = "start_predose"
+))
+as.data.frame(o_imp) |> select(PPTESTCD, PPORRES, PPANMETH)
+```
+
+In 0.12.1, the `NA` row at `Time = 0` blocked `start_predose`, so `auclast` returned `NA` with a warning.
+
+See [Concentration Imputation](imputation.qmd).
+
+---
+
+### Units
+
+When unit arguments or columns (`concu`, `doseu`, `timeu`, `amountu`) are set on `PKNCAconc()` and `PKNCAdose()`, `PKNCAdata()` now calls `pknca_units_table()` automatically. Units tables now standardize volumes to `"L"` (or `"mL/kg"` for `/kg` doses), clearances to `"L/<time>"` (or `"mL/kg/<time>"`), renal clearances to `"L/<time>"`, `volpk` to `"L"`, and `fe` to `"fraction"`, adding `PPSTRES` and `PPSTRESU` by default.
+
+In addition, `span.ratio`, `ptr`, `ratio.*`, and `mr.*` now have unit type `"unitless"` instead of `"fraction"`, so converting `"fraction"` to `"%"` scales bioavailability (`f.*`) without converting `span.ratio` or `ptr`. `"mcg"` is accepted as an alias for `"ug"`, and `pknca_unit_conversion()` applies a new units table to existing results without re-running `pk.nca()`.
+
+**What to do.** Use `volumeu_pref` to choose another volume unit, or set `PKNCA.options(auto_convert_units = FALSE)` to disable automatic `PPSTRES`/`PPSTRESU` conversions. Update code expecting `PPORRESU = "fraction"` for `span.ratio` or `ptr`.
+
+```{r units-auto}
+o_units <- pk.nca(PKNCAdata(
+  PKNCAconc(d_th1, conc ~ Time | Subject, concu = "mcg/mL", timeu = "hr"),
+  PKNCAdose(d_dose1, Dose ~ Time | Subject, doseu = "mg")
+))
+as.data.frame(o_units) |>
+  filter(PPTESTCD %in% c("auclast", "cl.inf.obs", "span.ratio")) |>
+  select(PPTESTCD, PPORRES, PPORRESU, PPSTRES, PPSTRESU)
+```
+
+In 0.12.1, `"mcg/mL"` failed conversion, `PKNCAdata()` did not build a units table automatically, `pknca_units_table()` added no `PPSTRES`/`PPSTRESU` without preferred units, and `span.ratio` had `PPORRESU = "fraction"`.
+
+See [Units](units.qmd).
+
+---
+
+### Renamed parameters and stricter checks
+
+Parameter names now state their AUC basis consistently (`cl.obs` → `cl.inf.obs`, `aucpext.obs` → `aucpext.inf.obs`, `cav` → `cav.last`, `aucivpbextlast` → `aucivpbext.last`, `count_conc` → `count.conc`). Old names still calculate with a once-per-session warning, except `f`, which errors and points to `f.inf.obs`.
+
+Four input checks are stricter:
+
+- `pk.nca()` validates `data$intervals` even after direct assignment, erroring (`pknca_error_invalid_interval_columns`) on extra columns not listed in `keep_interval_cols`.
+- `PKNCAdata()`, `set_intervals()`, and `pk.nca()` warn (`pknca_warning_interval_inconsistent_parameters`) when an interval mixes AUC bases (such as `cl.inf.obs` with `vz.inf.pred`) or requests `cav.*` with `end = Inf` (`aucint.*` with `end = Inf` errors with `pknca_error_aucint_infinite_end`).
+- `PKNCAdose()` uses and validates any existing `route` or `duration` column when omitted instead of overwriting it.
+- `PKNCAdata()` errors (`pknca_error_dose_unmatched_groups`) when dosing grouping columns absent from concentration data map multiple dose groups to one concentration group.
+
+Two other fixes run automatically: `pk.nca()` sorts concentration rows by time per group, and missing-dosing messages appear only when a requested parameter needs the missing column.
+
+**What to do.** Rename interval columns via [Updating old code](#updating-old-code), list extra interval columns in `keep_interval_cols`, pass `route`/`duration` explicitly to override non-PKNCA columns, and match grouping columns across concentration and dose formulas.
+
+```{r stricter-checks}
+o_keep <- PKNCAdata(
+  PKNCAconc(d_th1, conc ~ Time | Subject),
+  intervals = data.frame(start = 0, end = Inf, auclast = TRUE, visit = "Day 1"),
+  options = list(keep_interval_cols = "visit")
+)
+as.data.frame(pk.nca(o_keep)) |> select(Subject, visit, PPTESTCD, PPORRES)
+```
+
+In 0.12.1, assigning `o_data$intervals$visit <- "Day 1"` after `PKNCAdata()` was ignored; in 1.0.0 it stops unless `"visit"` is in `keep_interval_cols`.
+
+See [Interval Selection](intervals.qmd) and [Workflow](workflow.qmd).
+
+---
+
+### Excluded results and data quality
+
+Parameters returning `NA` because of missing or unusable data (such as all-missing concentrations, zero AUC, missing dose, or failed automatic half-life point selection) now record the reason in `exclude` instead of leaving it blank. `summary()` numbers are unchanged, but `as.data.frame(..., filter_excluded = TRUE)` now omits those `NA` rows.
+
+Three QC improvements also take effect: built-in exclusion rules in `exclude()` warn once when their checked parameter is absent from results instead of silently skipping; half-life exclusion rules (`exclude_nca_span.ratio()`, `exclude_nca_min.hl.r.squared()`, `exclude_nca_min.hl.adj.r.squared()`, and Tobit residual rules) no longer exclude `aucint.inf.*` or parameters depending on half-life only through them (`cl.int.inf.*`, `cav.int.inf.*`, `f.int.*`), while still excluding direct dependents (`aucinf.obs`, `vz.int.inf.*`); and new `pknca_missing_samples()` and `exclude_nca_tmax_coverage()` flag missing nominal samples and missed Tmax windows.
+
+**What to do.** Review row counts under `as.data.frame(filter_excluded = TRUE)` and request every metric checked by your `exclude_nca_*()` rules.
+
+```{r exclusions-na}
+d_missing <- data.frame(subject = "1", time = c(0, 1, 2, 4), conc = c(NA_real_, NA, NA, NA))
+o_miss <- pk.nca(PKNCAdata(
+  PKNCAconc(d_missing, conc ~ time | subject),
+  intervals = data.frame(start = 0, end = Inf, cmax = TRUE)
+))
+as.data.frame(o_miss, filter_excluded = FALSE) |> select(PPTESTCD, PPORRES, exclude)
+nrow(as.data.frame(o_miss, filter_excluded = TRUE))
+```
+
+In 0.12.1, `cmax` had `exclude = NA`, so `filter_excluded = TRUE` still kept 1 `NA` row.
+
+See [Post-Processing](postprocessing.qmd) and [Data Quality Checks](data-quality.qmd).
+
+---
+
+### Results tables and summaries
+
+Every `pk.nca()` result now includes a `PPANMETH` column recording imputation, AUC method, half-life method, and dose-aware or `AUCall` fallback details. In `as.data.frame()`, `out_format = "wide"` with `filter_excluded = FALSE` now keeps **one row per group and interval**—values stay in their columns and `exclude` combines all reasons—instead of splitting one interval across multiple rows. New `out_format = "cdisc"` outputs CDISC SDTM PP columns (`PPTESTCD`, `PPTEST`, `PPSTINT`, `PPENINT`, `PPTPTREF`, `PPRFTDTC`, `PPGRPID`, plus `pknca_parameter`), and `pknca_cdisc_codes()` lists all registered mappings.
+
+Four other changes affect result tables: dose-normalized parameters (`*.dn`) and `fe` divide by `totdose` (working on multi-dose intervals, returning `NA` for zero dose, and adding `totdose` to unfiltered results); `normalize_by_col()` and `normalize()` divide parameters by covariates such as body weight; `filter()` on `PKNCAresults` by grouping columns also filters `$data`; and `summary()` uses standardized pretty headers (default with units), explains `"NC"` in its caption when present, honors per-analysis `PKNCAdata(options = )`, and reads other options from current `PKNCA.options()`.
+
+**What to do.** Use `filter_requested = TRUE` to omit intermediate `totdose` rows, drop `pknca_parameter` before CDISC submission, and update scripts parsing wide `exclude` rows or exact `summary()` headers.
+
+```{r results-wide-cdisc}
+o_res_ex <- exclude(o_nca_auto, FUN = exclude_nca_span.ratio(min.span.ratio = 5))
+as.data.frame(o_res_ex, out_format = "wide", filter_excluded = FALSE) |>
+  select(Subject, start, end, cmax, auclast, half.life, exclude)
+
+as.data.frame(o_units, out_format = "cdisc") |>
+  filter(PPTESTCD %in% c("CMAX", "AUCLST", "CLFO")) |>
+  select(PPTESTCD, PPTEST, PPORRES, PPSTRES, PPSTRESU, PPSTINT)
+```
+
+In 0.12.1, `as.data.frame(o_res_ex, out_format = "wide", filter_excluded = FALSE)` returned **2 rows** for Subject 1, splitting excluded half-life columns from `cmax` and `auclast`.
+
+See [Post-Processing](postprocessing.qmd) and [Regulatory & CDISC](regulatory.qmd).
+
+---
+
+### Half-life
+
+PKNCA 1.0.0 adds Tobit regression for BLQ-heavy terminal phases (`options = list(hl_method = "tobit")` with `PKNCAconc(lloq = )`), treating BLQ observations as left-censored at the assay LLOQ throughout `pk.nca()`. Tobit fits report `tobit.residual`, `adj.tobit.residual`, and `lambda.z.n.points.blq` alongside `half.life`, with matching goodness-of-fit exclusion rules (`exclude_nca_max.hl.tobit.residual()`, `exclude_nca_max.hl.adj.tobit.residual()`).
+
+Automatic point selection in both log-linear and Tobit methods gains two Phoenix WinNonlin–compatible controls: `max.hl.points` (cap on terminal points) and `min.hl.start.time` (earliest eligible start time). New helpers `get_halflife_fit()` and `get_halflife_curve()` return the fitted intercept, slope, time span, and predicted curve on the original time scale for plotting.
+
+**What to do.** No change is needed for existing analyses; `hl_method` defaults to `"log-linear"`, `max.hl.points` to `Inf`, and `min.hl.start.time` to `0`.
+
+```{r halflife-controls}
+# Cap terminal window to at most 4 points on Theoph Subject 6 (default uses 7 points, t1/2 = 7.89)
+d_th6 <- as.data.frame(datasets::Theoph) |> filter(Subject == "6")
+o_hl6 <- pk.nca(PKNCAdata(
+  PKNCAconc(d_th6, conc ~ Time | Subject),
+  intervals = data.frame(start = 0, end = Inf, half.life = TRUE),
+  options = list(max.hl.points = 4)
+))
+as.data.frame(o_hl6) |>
+  filter(PPTESTCD %in% c("lambda.z.n.points", "half.life", "adj.r.squared")) |>
+  select(PPTESTCD, PPORRES)
+get_halflife_fit(o_hl6)
+
+# Tobit half-life with left-censored trailing BLQs
+d_tobit <- data.frame(
+  subject = "1",
+  time = c(0, 1, 2, 4, 8, 12, 16, 24),
+  conc = c(0, 10, 8, 4.2, 1.5, 0.6, 0, 0)
+)
+o_tobit <- pk.nca(PKNCAdata(
+  PKNCAconc(d_tobit, conc ~ time | subject, lloq = 0.5),
+  intervals = data.frame(start = 0, end = Inf, half.life = TRUE),
+  options = list(hl_method = "tobit")
+))
+as.data.frame(o_tobit) |>
+  filter(PPTESTCD %in% c("half.life", "lambda.z.n.points", "lambda.z.n.points.blq")) |>
+  select(PPTESTCD, PPORRES)
+```
+
+See [Half-Life](halflife.qmd).
+
+---
+
+### Unbound concentrations
+
+In PKNCA 0.12.1, reporting both total and unbound NCA parameters required scaling concentrations manually and running `pk.nca()` twice. In 1.0.0, `PKNCAconc()` accepts `frac_unbound` (a numeric scalar or column name in `(0, 1]`, with `NA` allowed where not applicable such as urine), and `pk.nca()` calculates total and unbound parameters in one run. The results gain `frac_unbound` as the first grouping column (`"total concentration"` and `"unbound concentration"`), work for both dense and sparse data, and add `PPCAT` and `UNB.` `PPGRPID` labels in CDISC output.
+
+**What to do.** Pass `frac_unbound` to `PKNCAconc()` whenever you need both total and unbound parameters in one table.
+
+```{r unbound-conc}
+o_unb <- pk.nca(PKNCAdata(
+  PKNCAconc(d_th1, conc ~ Time | Subject, frac_unbound = 0.4),
+  PKNCAdose(d_dose1, Dose ~ Time | Subject),
+  intervals = data.frame(start = 0, end = Inf, cmax = TRUE, auclast = TRUE, cl.inf.obs = TRUE)
+))
+as.data.frame(o_unb) |>
+  filter(PPTESTCD %in% c("cmax", "auclast", "cl.inf.obs")) |>
+  select(frac_unbound, PPTESTCD, PPORRES)
+```
+
+See [Workflow](workflow.qmd#unbound-concentrations).
+
+---
+
+### Secondary parameters and ratios
+
+Cross-interval and cross-profile parameters—bioavailability (`f.*`), renal clearance (`clr.*`), exposure ratios (`ratio.*`), and metabolite-to-parent ratios (`mr.*`)—now compute inside a single `pk.nca()` run instead of requiring post-processing joins. Intervals link to their reference through `interval_id` and `<parameter>_ref` columns, built by `interval_add_secondary()` or guided by `PKNCAdata(group_ref = )`. Reference intervals calculate needed source parameters automatically, and exclusions propagate across links both during `pk.nca()` and after calling `exclude()`.
+
+Two new parameter families cover 38 concentration, AUC, and amount bases (listed by `pknca_parameter_rules()`): `ratio.<base>` for accumulation, food-effect, and cross-interval ratios, and `mr.<base>` for metabolite-to-parent ratios reported in `"g/g"` (or `"mol/mol"` when converted to molar units).
+
+**What to do.** Replace manual post-hoc ratio scripts and the removed `f` parameter with `f.inf.obs`, `ratio.*`, or `mr.*` using `group_ref` or `interval_add_secondary()`.
+
+```{r secondary-mr}
+d_hc <- horseshoe_crab_enrofloxacin |> filter(subject == 2)
+o_hc <- pk.nca(PKNCAdata(
+  PKNCAconc(d_hc, conc ~ time | analyte + subject, concu = "ug/mL", timeu = "hr"),
+  intervals = data.frame(
+    start = 0, end = Inf,
+    cmax = TRUE, auclast = TRUE, mr.cmax = TRUE, mr.auclast = TRUE
+  ),
+  impute = "start_conc0",
+  group_ref = data.frame(analyte = "enrofloxacin")
+))
+as.data.frame(o_hc) |>
+  filter(PPTESTCD %in% c("cmax", "auclast", "mr.cmax", "mr.auclast")) |>
+  select(analyte, PPTESTCD, PPORRES, PPORRESU, exclude)
+```
+
+See [Secondary Parameters](secondary-parameters.qmd).
+
+---
+
+### Bioequivalence
+
+PKNCA 1.0.0 adds a bioequivalence pipeline taking a `PKNCAresults` object or long data frame directly to geometric mean ratios, confidence intervals, within-subject variability, and pass/fail decisions. `be_assess()` and `be_compare()` support average bioequivalence (`"ABE"`), reference-scaled expanding limits (`"EMA"`, `"HC"`, `"GCC"`), FDA reference-scaled and narrow-therapeutic-index frameworks (`"FDA"`, `"NTID"`, `"HVNTID"`), and `"descriptive"` comparisons (geometric means, GMR, and CI with no acceptance limits) for food-effect and drug-drug interaction studies. Additive `covariates` and `heteroscedastic = TRUE` (treatment-specific residual variances) are also supported. Supporting functions `be_dataset()`, `be_design()`, `be_fit_models()`, `be_fit_model_single()`, `be_extract_param()`, `be_table()`, `be_within_var()`, `be_regulator()`, and `be_expand_limits()` are exported.
+
+**What to do.** Install the suggested packages `lme4`, `lmerTest`, and `emmeans` (currently requiring R ≥ 4.4) to fit mixed-effects BE models.
+
+```{r bioequivalence-demo}
+set.seed(1)
+d_be <- expand.grid(subject = 1:12, period = 1:2)
+d_be$sequence <- ifelse(d_be$subject <= 6, "RT", "TR")
+d_be$treatment <- ifelse(
+  (d_be$sequence == "RT" & d_be$period == 1) | (d_be$sequence == "TR" & d_be$period == 2),
+  "R", "T"
+)
+subj_eff <- rnorm(12, 0, 0.2)[d_be$subject]
+d_be$PPTESTCD <- "cmax"
+d_be$PPORRES <- exp(log(100) + subj_eff + ifelse(d_be$treatment == "T", log(1.03), 0) + rnorm(nrow(d_be), 0, 0.12))
+d_be$PPORRESU <- "ng/mL"
+
+o_be <- be_assess(
+  d_be,
+  reference_col = "treatment",
+  reference_value = "R",
+  subject = "subject",
+  period = "period",
+  sequence = "sequence",
+  endpoints = "cmax",
+  regulator = "ABE"
+)
+as.data.frame(o_be) |>
+  select(endpoint, n, gmr_percent, ci_lower, ci_upper, limit_lower, limit_upper, pass)
+```
+
+See [Bioequivalence](bioequivalence.qmd).
+
+---
+
+### Date-times
+
+In PKNCA 0.12.1, clock-time timestamps had to be converted manually to numeric elapsed times before calling `PKNCAconc()` and `PKNCAdose()`. In 1.0.0, both functions accept `POSIXct` date-times or `Date` values (taken at 08:00). `pk.nca()` converts them to elapsed time in `timeu_pref`, `timeu`, or hours relative to each group's first included dose (or first observation when undosed) and stores the reference timestamp so `as.data.frame(..., out_format = "cdisc")` populates `PPRFTDTC`, `PPTPTREF`, `PPSTINT`, and `PPENINT` automatically. Mixing numeric and date-time times or mixing time zones stops with an error.
+
+**What to do.** Pass `POSIXct` or `Date` columns directly in your concentration and dosing formulas; use numeric relative intervals (such as `start = 0, end = 24`) or matching date-time bounds.
+
+```{r datetime-demo}
+t0_dt <- as.POSIXct("2026-01-01 08:00:00", tz = "UTC")
+d_dt_c <- d_th1 |> mutate(datetime = t0_dt + Time * 3600)
+d_dt_d <- d_dose1 |> mutate(datetime = t0_dt)
+
+o_dt <- pk.nca(PKNCAdata(
+  PKNCAconc(d_dt_c, conc ~ datetime | Subject, concu = "mg/L"),
+  PKNCAdose(d_dt_d, Dose ~ datetime | Subject, doseu = "mg")
+))
+as.data.frame(o_dt, out_format = "cdisc") |>
+  filter(PPTESTCD %in% c("CMAX", "AUCLST", "CLFO")) |>
+  select(PPTESTCD, PPORRES, PPORRESU, PPSTINT, PPENINT, PPRFTDTC)
+```
+
+See [Date-Time Data and Time References](datetime.qmd) and [Regulatory & CDISC](regulatory.qmd).
+
+---
+
+### Speed
+
+PKNCA 1.0.0 runs faster across the full workflow without changing numeric results:
+
+- Option values are validated once when set in `PKNCA.options()` or `PKNCAdata()` rather than on every lookup (cutting `pk.nca()` runtime by about 24% and emitting option warnings once instead of once per profile).
+- Overall `pk.nca()` runtime drops by roughly 33% to 50% on dense single-dose and multiple-dose datasets.
+- `PKNCAdata()` setup and `get.parameter.deps()` take less than half as long as in 0.12.1.
+- Automatic interval generation (`PKNCAdata()`, `choose.auc.intervals()`, `check.interval.specification()`) drops from about 6.7 s to 0.2 s for 100 single-dose profiles.
+
+**What to do.** Nothing—existing analyses gain these speedups automatically.
+
+---
+
+## Less common changes
+
+### Intervals and options
+
+- **Mid-study regimen changes and washouts.** Automatic intervals for dense data choose intervals per regimen segment (`pknca_warning_intervals_by_segment`), start the last-dose interval at the first dose of the last complete cycle for uneven regimens, and give washout-separated doses separate single-dose intervals ([Automatic Intervals](auto-intervals.qmd)).
+- **Interval table options.** `pknca_interval_table()` adds `auc_type = "all"` and `clast_type = "pred"`; `pknca_parameter_table()` and `pknca_check_parameter_classification()` inspect parameter metadata; `set_intervals()` and `pk.nca()` fill missing parameter columns as `FALSE`.
+- **Legacy single-dose warning and `tau.choices`.** `PKNCAdata()` warns (`pknca_warning_single_dose_aucs_unit`) when legacy `0–24` intervals meet a non-hour `timeu`, and forwards `options` to `find.tau()`.
+- **Option handling.** `PKNCA.options()` fixes `debug = FALSE` (the new default), `NULL`-default options, and vector queries; `PKNCA_options_defaults()` reads defaults without resetting; `keep_interval_cols` works globally; `as_PKNCAdata()` on results keeps only explicitly overridden options so re-running reads current global `PKNCA.options()`.
+- **Invalid interval tables and options.** Non-logical parameter flags, non-numeric/non-date-time bounds, invalid `start`/`end` order, empty automatic intervals (`pknca_error_no_intervals`), `aucint.*` with `end = Inf`, and invalid option values (such as `debug = NULL` or unknown names in `PKNCAdata(options = )`) now stop with classed errors.
+
+### Partial AUCs, BLQ, and thresholds
+
+- **New AUC and moment variants.** Added `aumcint.*` (`last`, `all`, `inf.obs`, `inf.pred`), `tmin`, and over 50 uncommon-tier variants completing `cl.*`, `kel.*`, `mrt.*`, `vss.*`, `vz.*`, `thalf.eff.*`, `f.*`, and `clr.*` across every AUC basis ([AUC Methods](auc-methods.qmd)).
+- **Split segments and interior doses.** Partial intervals cut between samples integrate each piece with the full segment's method; interior doses no longer get imputed points; unmeasured start troughs for `aucint.inf.*`/`aumcint.inf.*` extrapolate from the prior profile even when `end <= tlast`; `aucint.last` without dosing data stops at `tlast`.
+- **Threshold parameters and `"lin-log"`.** `aucabove.*` interpolates exact threshold crossings and preserves troughs below the threshold; `time.above` applies `conc.blq`/`conc.na` cleaning and supports `"lin-log"`; `"lin-log"` no longer returns `NaN` on equal post-Tmax concentrations; log-trapezoidal steps fall back to linear on negative concentrations.
+- **Post-Tlast numeric BLQ replacement.** When `conc.blq` or `conc.na` replaces a post-Tlast BLQ or `NA` with a nonzero number, `tlast`, `clast.*`, and `aucinf.*` now treat that point as `Tlast`/`Clast` (default `conc.blq` is unchanged).
+- **Direct AUC calls and invalid inputs.** Direct calls to `pk.calc.auc*()`, `pk.calc.aumc*()`, and manual `pk.calc.half.life()` attach a `"method"` attribute (use `as.numeric()` in strict tests), match `pk.nca()` for `AUCall` past a positive last sample, honor direct `conc.blq`/`conc.na` arguments, and reject malformed arguments with classed errors.
+
+### IV dosing
+
+- **IV bolus edge cases.** Single-bolus IV AUCs adjust the full profile with C0 in place (affecting `"lin-log"` or `conc.blq = "keep"` with a post-dose zero); `c0` returns `NA` with a warning instead of `0` when all concentrations are missing; `aucivpbext.*` returns `0` instead of `NaN` on all-zero profiles with a measured time-0 sample.
+- **IV infusions and `ceoi`.** `ceoi` requires dose times, locates infusions starting after interval start, and returns `NA` with an exclusion reason when an interval has multiple dose rows; `PKNCAdose()` with a `rate` column supports multiple dose rows.
+- **New single-bolus IV AUMC parameters.** Added `aumcivlast`, `aumcivall`, `aumcivinf.obs`, and `aumcivinf.pred` ([Intravascular Administration](intravascular.qmd)).
+<!-- IV-RULE: fill in -->
+
+### Multiple-dose and steady-state
+
+- **Multiple-dose MRT, Vss, `cav.*`, and `swing`.** `mrt.md.inf.*` and `vss.md.inf.*` now use interval AUCs/AUMCs (`aucint.inf.*`, `aumcint.inf.*`, `cl.int.inf.*`), return `NA` when interval length differs from `tau`, and refuse `end = Inf`; `cav.*` over `end = Inf` warns and marks `0` excluded (`deg.fluc` returns `NA`); `swing` returns `NA` instead of stopping when `cmin` or `cmax` is missing ([Multiple-Dose](multiple-dose.qmd)).
+- **Time to steady state (`pk.tss*()`).** Estimates are now measured from each subject's first dose, carry an `"estimates"` attribute with status and confidence intervals (compare data frames with `ignore_attr = "estimates"`), apply `conc.blq` per dose profile within each subject, fit `single` per treatment and `population` per subject, use t-intervals in ungrouped stepwise linear fits, and stop on duplicate or missing `subject`/`treatment` rows ([Time to Steady State](tss.qmd)).
+- **Superposition.** `superposition(n.tau = Inf)` sums the geometric tail exactly in one step (`steady.state.tol` is deprecated), skips half-life for `"AUClast"`/`"AUCall"`, drops `NA` concentrations, validates case-sensitive `auc.type`, stops cleanly on zero-extrapolated tails, and preserves worker conditions ([Superposition](superposition.qmd)).
+
+### Half-life
+
+- **Manual selection checks.** `include_half.life` and `exclude_half.life` must exist and be logical, cannot both be active in one interval, and `include_half.life` stops (`pknca_error_halflife_manual_before_end_of_dose`) if a selected point lies at or before the end of the last dose ([Half-Life](halflife.qmd)).
+- **Manual non-declining fits.** A manual selection with non-positive `lambda.z` or fewer than two distinct times returns `NA` across all half-life outputs with an exclusion reason instead of stopping `pk.nca()` or returning a negative half-life.
+- **Selection controls and diagnostics.** Added `r.squared.factor`, `lambda.z.corrxy`, and `units`-class inputs in `pk.calc.half.life()`; ongoing infusions started before an interval bound eligible half-life points by infusion end; unchosen candidate windows stay silent; `get_halflife_points()` accepts `PKNCAdata` objects, works on sparse data, handles `start != 0`, and marks excluded fits `FALSE`.
+
+### Imputation
+
+- **Column precedence and new methods.** `PKNCAdata(impute = )` reads an interval imputation column first and falls back to the argument only where rows are `NA` or `""` (setting `impute = ""` no longer clears an existing column), accepts any named imputation column, and treats `NA`/`NULL` like the default; added `"end_conc_drop"` and `pknca_impute_methods()`.
+- **Metadata alignment and validation.** Per-observation `volume`, `duration`, `include_half.life`, `exclude_half.life`, and `lloq` stay aligned when imputation adds or drops rows; `start_predose` skips `NA` times and `NA` predose concentrations; unknown imputation names error immediately in `PKNCAdata()`/`set_intervals()` ([Imputation](imputation.qmd)).
+
+### Units and date-times
+
+- **Units version and syntax.** The optional `units` package must be ≥ 1.1-0 (older versions disable automatic conversions rather than blocking load); unit strings with spaces or signed exponents (such as `"ng mL-1"`) are parenthesized properly; factor unit columns are recognized as column names ([Units](units.qmd)).
+- **Per-parameter and secondary conversions.** `pknca_units_table()` matches preferred/automatic conversions by parameter and unit together, supports per-parameter `PPTESTCD` rows in `conversions`, composes secondary-parameter units on demand (enabling `"mol/mol"` metabolite ratios), and updates auto-built tables on `set_intervals()`.
+- **Date-time bounds and `difftime` helpers.** Date-time analyses accept `POSIXct`/`Date` interval bounds; `pknca_difftime_to_unit()` is exported; standard base-R time unit spellings (`"s"`, `"mins"`, `"hr"`, `"days"`, `"weeks"`) work without `units`, while `time_calc()` now errors on `"auto"` or unrecognized unit strings ([Date-Time Data](datetime.qmd)).
+
+### Urine excretion
+
+- **New excretion parameters.** Added `volpk`, `ermax`, `ertmax`, `ertlst`, `erint`, and `erlst` ([Urine Excretion](urine-excretion.qmd)).
+- **Volume and duration requirements.** `PKNCAconc()` no longer creates dummy `volume`/`duration` columns (`$columns$volume` and `$columns$duration` are `NULL` when omitted), and requesting volume- or duration-dependent parameters without them stops with an error.
+- **Renal clearance and missing concentrations.** `fe` and `clr.*` calculate without requesting `ae`; `clr.*` returns `NA` when AUC is zero or negative and derives its plasma reference automatically when omitted; collections with volume and missing concentration record an exclusion reason.
+
+### Sparse PK
+
+- **Unified sparse parameters.** On sparse data, `auclast`, `aumclast`, `aucall`, `aumcall`, `aucinf.obs`, `aumcinf.obs`, and IV bolus `auciv*`/`aumciv*` use linear-trapezoidal sparse estimators with `_se` and `_df` companions (`aucinf.obs_se` includes λz uncertainty via `sparse_lambda_z_se = "delta"`); old `sparse_*` names are deprecated ([Sparse PK Sampling](sparse.qmd), [Sparse Uncertainty](sparse-uncertainty.qmd)).
+- **Bootstrap and batch degrees of freedom.** Added `sparse_bootstrap()` (compatible with `summary()`, `be_assess()`, and `be_compare()`); multi-sample batch designs now compute Satterthwaite degrees of freedom instead of `NA`; sparse variance calculations run roughly 50× faster.
+- **Sparse workflow fixes.** `PKNCAdata()` generates automatic sparse intervals matching dense defaults; sparse estimators support start-time imputations, `hl_method = "tobit"`, `conc.blq` cleaning, `NA` dropping, and per-run options; sparse groups require uniform units; `summary()` prints estimate with SE in brackets.
+
+### Secondary parameters and bioequivalence
+
+- **Automatic references and `ref_vary`.** Secondary parameters without explicit links derive and create their reference interval automatically in `pk.nca()`; `ref_vary` links across differing group values (such as crossover periods); grouping columns colliding with `<group>_ref` or `<parameter>_ref` are rejected ([Secondary Parameters](secondary-parameters.qmd)).
+- **FDA and expanding-limits BE rules.** Replicate FDA `"FDA"`, `"NTID"`, and `"HVNTID"` assessments follow the FDA progesterone/warfarin intra-subject contrast and FA0(2) guidances (`be_within_var(model_type = "isc")`, multi-arm `comparison`); expanding limits widen only guidance-permitted endpoints (EMA/GCC: Cmax-like; Health Canada: Cmax-like and AUC-like, with `>= 80%` point estimate for `cmin*`/`ctrough*`), customizable via `widen_endpoints` and `widen_default`, with EMA defaulting to fixed-effects ANOVA ([Bioequivalence](bioequivalence.qmd)).
+
+### Results, dosing, exclusions, and conditions
+
+- **Results and summaries.** `update()` recalculates only modified groups (re-apply `normalize()` afterward); `pk.nca()` stops with `pknca_error_no_results` when no group produces any result; `checkProvenance()` is defunct; `group_vars()` on results includes `start` and `end`; `tlag` skips `NA` concentrations; `print()`/`summary()` on input objects return the object invisibly and drop `"With imputation: NA"`; `summary()` handles colliding group labels and dropping all groups; `dplyr` verbs and ordered factors work across PKNCA objects ([Post-Processing](postprocessing.qmd)).
+- **Dosing, exclusions, and datasets.** Added `pknca_match_route()`, `pknca_routes(synonyms = TRUE)`, `pknca_exclude_rules()`, and `horseshoe_crab_enrofloxacin`; multi-cause `exclude` text starts with the root cause without duplicates; `exclude_nca_*()` rules no longer require `testthat`; excluded rows skip time/conc checks; malformed formulas, missing `time.nominal`, and negative doses stop with classed errors.
+- **Conditions and direct calls.** Remaining conditions use classed `pknca_error_*`/`pknca_warning_*`/`pknca_message_*` classes, `pk.nca()` reports PKNCA error classes directly with group and interval prefixes, unknown-argument errors suggest close spellings, and direct calculation calls attach `exclude` attributes on `NA` returns and validate inputs strictly.
+
+### Extending PKNCA
+
+- **Custom parameter registrations.** `add.interval.col()` retires `sparse = TRUE` (use `FUN = NA` with `FUN_sparse`/`formalsmap_sparse`), adds `historical_names`, `by_route`, `tier`, `selection`, `pknca_ref()`, `I()` constants, `formula`/`formula_note`, `pptestcd_cdisc`/`pptest_cdisc`, dependency-cycle checks, and return-shape checks ([Custom Parameters](custom-parameters.qmd)).
+- **Engine and helpers.** `pk.nca.interval()` replaces `sparse` with `conc.sparse`/`time.sparse` arguments; `get.parameter.deps(recursive = TRUE)`, `get_impute_method()`, `get_impute_column()`, `assert_conc_time()`, `assert_impute_method()`, and `PKNCA_impute_fun_list()` are exported; `pk.nca()` no longer mutates `get.interval.cols()` ([Architecture](../dev/architecture.qmd)).
+
+---
+
+## Updating old code
+
+### Renamed parameters
+
+Parameters built on `AUCinf` now include `.inf`, average concentration names its AUC basis, IV percent back-extrapolated separates its AUC with a dot, and underscores in parameter names became dots. Every renamed parameter below from PKNCA 0.12.1 still computes under its old name with a once-per-session warning, except `f`, which stops with an error pointing to `f.inf.obs`.
+
+| PKNCA 0.12.1 | PKNCA 1.0.0 | Status |
+|---|---|---|
+| `f` | `f.inf.obs` | Error (must update) |
+| `cl.obs`, `cl.pred` | `cl.inf.obs`, `cl.inf.pred` | Deprecated alias |
+| `vz.obs`, `vz.pred` | `vz.inf.obs`, `vz.inf.pred` | Deprecated alias |
+| `vss.obs`, `vss.pred` | `vss.inf.obs`, `vss.inf.pred` | Deprecated alias |
+| `vss.iv.obs`, `vss.iv.pred` | `vss.iv.inf.obs`, `vss.iv.inf.pred` | Deprecated alias |
+| `vss.md.obs`, `vss.md.pred` | `vss.md.inf.obs`, `vss.md.inf.pred` | Deprecated alias |
+| `mrt.obs`, `mrt.pred` | `mrt.inf.obs`, `mrt.inf.pred` | Deprecated alias |
+| `mrt.iv.obs`, `mrt.iv.pred` | `mrt.iv.inf.obs`, `mrt.iv.inf.pred` | Deprecated alias |
+| `mrt.md.obs`, `mrt.md.pred` | `mrt.md.inf.obs`, `mrt.md.inf.pred` | Deprecated alias |
+| `kel.obs`, `kel.pred` | `kel.inf.obs`, `kel.inf.pred` | Deprecated alias |
+| `kel.iv.obs`, `kel.iv.pred` | `kel.iv.inf.obs`, `kel.iv.inf.pred` | Deprecated alias |
+| `thalf.eff.obs`, `thalf.eff.pred` | `thalf.eff.inf.obs`, `thalf.eff.inf.pred` | Deprecated alias |
+| `thalf.eff.iv.obs`, `thalf.eff.iv.pred` | `thalf.eff.iv.inf.obs`, `thalf.eff.iv.inf.pred` | Deprecated alias |
+| `clr.obs`, `clr.pred` | `clr.inf.obs`, `clr.inf.pred` | Deprecated alias |
+| `aucpext.obs`, `aucpext.pred` | `aucpext.inf.obs`, `aucpext.inf.pred` | Deprecated alias |
+| `cav`, `cav.dn` | `cav.last`, `cav.last.dn` | Deprecated alias |
+| `aucint.last.dose`, `aucint.all.dose`, `aucint.inf.obs.dose`, `aucint.inf.pred.dose` | `aucint.last`, `aucint.all`, `aucint.inf.obs`, `aucint.inf.pred` | Deprecated alias |
+| `aucivpbextlast`, `aucivpbextall`, `aucivpbextinf.obs`, `aucivpbextinf.pred`, `aucivpbextint.last`, `aucivpbextint.all` | `aucivpbext.last`, `aucivpbext.all`, `aucivpbext.inf.obs`, `aucivpbext.inf.pred`, `aucivpbext.int.last`, `aucivpbext.int.all` | Deprecated alias |
+| `count_conc`, `count_conc_measured`, `time_above` | `count.conc`, `count.conc.measured`, `time.above` | Deprecated alias |
+| `sparse_auclast`, `sparse_auc_se`, `sparse_auc_df` | `auclast`, `auclast_se`, `auclast_df` | Deprecated alias |
+
+To rename the columns of an existing interval table (saved `PPTESTCD` values map the same way):
+
+```{r rename-intervals}
+d_intervals_old <- data.frame(
+  start = 0, end = Inf,
+  cmax = TRUE, cl.obs = TRUE, aucpext.obs = TRUE, count_conc = TRUE
+)
+d_renames <- pknca_parameter_renames()
+is_old <- names(d_intervals_old) %in% d_renames$historical
+names(d_intervals_old)[is_old] <-
+  d_renames$current[match(names(d_intervals_old)[is_old], d_renames$historical)]
+names(d_intervals_old)
+```
+
+For sparse interval tables, also replace `sparse_auclast`, `sparse_auc_se`, and `sparse_auc_df` with `auclast`, `auclast_se`, and `auclast_df`, and replace `f` with `f.inf.obs`.
+
+### Renamed condition classes
+
+Pre-existing `pknca_*` condition classes now include `error`, `warning`, or `message`. Code that catches a condition by class must use the new name:
+
+| PKNCA 0.12.1 | PKNCA 1.0.0 |
+|---|---|
+| `pknca_conc_none` | `pknca_warning_no_concentration` |
+| `pknca_time_none` | `pknca_warning_no_time` |
+| `pknca_conc_all_missing` | `pknca_warning_all_concentration_missing` |
+| `pknca_no_conc_data` | `pknca_warning_no_conc_data` |
+| `pknca_no_intervals` | `pknca_warning_no_intervals` |
+| `pknca_no_intervals_generated` | `pknca_warning_no_intervals_generated`, `pknca_warning_no_intervals_limited_data` |
+| `pknca_all_warnings_no_results` | `pknca_warning_no_results` |
+| `pknca_halflife_too_few_points` | `pknca_warning_halflife_too_few_points` |
+| `pknca_halflife_2points` | `pknca_warning_halflife_2points` |
+| `pknca_warn_auc_before_first` | `pknca_warning_auc_before_first` |
+| `pknca_adjr2_2points` | `pknca_warning_adjr2_2points` |
+| `pknca_aucpext_aucinf_le_auclast` | `pknca_warning_aucpext_aucinf_le_auclast` |
+| `pknca_aucpext_aucinf_auclast_positive` | `pknca_warning_aucpext_aucinf_auclast_positive` |
+| `pknca_sparse_auclast_change_auclast` | `pknca_error_sparse_auclast_change_auclast` |
+
+With `verbose = TRUE`, `pk.nca()` now emits one start message (`pknca_message_pk_start`) in place of the separate dense and sparse start messages.
+
+---
+
+::: {.callout-note icon=false appearance="minimal"}
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [find.dose.regimen()](https://humanpred.github.io/pknca/reference/find.dose.regimen.html) · [find.tau()](https://humanpred.github.io/pknca/reference/find.tau.html) · [pk.calc.c0()](https://humanpred.github.io/pknca/reference/pk.calc.c0.html) · [get_halflife_fit()](https://humanpred.github.io/pknca/reference/get_halflife_fit.html) · [get_halflife_curve()](https://humanpred.github.io/pknca/reference/get_halflife_curve.html) · [pknca_interval_table()](https://humanpred.github.io/pknca/reference/pknca_interval_table.html) · [pknca_presets()](https://humanpred.github.io/pknca/reference/pknca_presets.html) · [pknca_units_table()](https://humanpred.github.io/pknca/reference/pknca_units_table.html) · [pknca_unit_conversion()](https://humanpred.github.io/pknca/reference/pknca_unit_conversion.html) · [pknca_parameter_renames()](https://humanpred.github.io/pknca/reference/pknca_parameter_renames.html) · [pknca_parameter_rules()](https://humanpred.github.io/pknca/reference/pknca_parameter_rules.html) · [pknca_cdisc_codes()](https://humanpred.github.io/pknca/reference/pknca_cdisc_codes.html) · [pknca_missing_samples()](https://humanpred.github.io/pknca/reference/pknca_missing_samples.html) · [interval_add_secondary()](https://humanpred.github.io/pknca/reference/interval_add_secondary.html) · [normalize()](https://humanpred.github.io/pknca/reference/normalize.html) · [be_assess()](https://humanpred.github.io/pknca/reference/be_assess.html) · [be_compare()](https://humanpred.github.io/pknca/reference/be_compare.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
+:::
