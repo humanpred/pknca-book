@@ -99,7 +99,7 @@ o_dose <- PKNCAdose(d_dose, dose ~ time | Subject, route = "intravascular")
 
 ```{r}
 # The plasma object was built without volume or duration
-names(o_conc_plasma$data)
+names(as.data.frame(o_conc_plasma))
 is.null(o_conc_plasma$columns$volume)
 is.null(o_conc_plasma$columns$duration)
 

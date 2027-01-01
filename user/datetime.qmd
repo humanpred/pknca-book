@@ -56,7 +56,7 @@ head(o_nca$data$time_reference, 3)
 The `time_reference_type` column says whether each reference is the `"first_dose"` or the `"first_conc"`. In the converted concentration data, the date-time column now holds hours since the reference, and the results are identical to an analysis of the numeric `Time` column:
 
 ```{r}
-head(o_nca$data$conc$data |> select(Subject, conc_dtc, Time, conc), 4)
+head(as.data.frame(o_nca$data$conc) |> select(Subject, conc_dtc, Time, conc), 4)
 
 as.data.frame(o_nca) |>
   filter(Subject == 1, PPTESTCD %in% c("cmax", "tmax", "auclast")) |>

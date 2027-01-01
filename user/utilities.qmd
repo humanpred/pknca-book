@@ -206,7 +206,7 @@ o_dose_iv <- setRoute(o_dose_u, route = "intravascular")
 o_dose_inf <- setDuration(o_dose_iv, duration = 0.5)
 
 # Verify
-o_dose_inf$data[c("route", "duration")]
+as.data.frame(o_dose_inf)[c("route", "duration")]
 ```
 
 This is useful when you want to test how route assumption changes affect MRT or Vss calculations without re-specifying the `PKNCAdose` object from scratch.

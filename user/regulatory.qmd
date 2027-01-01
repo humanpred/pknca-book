@@ -280,23 +280,17 @@ Together, `PKNCA.options()`, `sessionInfo()`, and `renv` provide the three layer
 
 ### Provenance of results
 
-PKNCA objects carry a provenance record (a hash of the object, the creation time, and the R and PKNCA versions), and `checkProvenance()` confirms that an object is unchanged since PKNCA created it:
+PKNCA objects carry a `"provenance"` attribute that records when the object was created, the R session (`sessionInfo()`), and the system (`Sys.info()`, which includes the user and computer names):
 
 ```{r provenance}
-checkProvenance(o_nca)
+names(attr(o_nca, "provenance"))
 ```
 
-A `PKNCAresults` object changed after the run by `filter()`, `mutate()`, `group_by()`, `ungroup()`, the joins, `exclude()`, or `normalize()` no longer vouches for itself (≥ 0.13.0): its provenance becomes a marker such as `"filtered from <hash>"` and `checkProvenance()` returns `FALSE`. A call that leaves the object identical keeps its provenance.
-
-```{r provenance-modified}
-checkProvenance(o_nca_excl)
-```
-
-For a submission, keep the unmodified `PKNCAresults` object with the analysis outputs, so that the reported numbers can be traced to an intact run, and record the exclusions applied to it in the analysis script.
+The record describes the run; it does not show whether an object was changed afterwards (`checkProvenance()` is defunct because the record no longer holds a hash of the object). For a submission, keep the script with its options (`PKNCA.options()`), `sessionInfo()`, and `renv` lock file, so that the reported numbers can be reproduced from the source data, and record the exclusions in the script.
 
 
 ---
 
 ::: {.callout-note icon=false appearance="minimal"}
-**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame.PKNCAresults()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [pknca_cdisc_codes()](https://humanpred.github.io/pknca/reference/pknca_cdisc_codes.html) · [add.interval.col()](https://humanpred.github.io/pknca/reference/add.interval.col.html) · [checkProvenance()](https://humanpred.github.io/pknca/reference/checkProvenance.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_*()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
+**pkgdown reference:** [PKNCAconc()](https://humanpred.github.io/pknca/reference/PKNCAconc.html) · [PKNCAdose()](https://humanpred.github.io/pknca/reference/PKNCAdose.html) · [PKNCAdata()](https://humanpred.github.io/pknca/reference/PKNCAdata.html) · [pk.nca()](https://humanpred.github.io/pknca/reference/pk.nca.html) · [as.data.frame.PKNCAresults()](https://humanpred.github.io/pknca/reference/as.data.frame.PKNCAresults.html) · [pknca_cdisc_codes()](https://humanpred.github.io/pknca/reference/pknca_cdisc_codes.html) · [add.interval.col()](https://humanpred.github.io/pknca/reference/add.interval.col.html) · [addProvenance()](https://humanpred.github.io/pknca/reference/addProvenance.html) · [exclude()](https://humanpred.github.io/pknca/reference/exclude.html) · [exclude_nca_*()](https://humanpred.github.io/pknca/reference/exclude_nca.html) · [summary()](https://humanpred.github.io/pknca/reference/summary.PKNCAresults.html) · [PKNCA.options()](https://humanpred.github.io/pknca/reference/PKNCA.options.html)
 :::
