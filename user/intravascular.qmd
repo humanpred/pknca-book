@@ -530,7 +530,7 @@ Automatic interval tables for repeated IV bolus dosing select `deg.fluc.iv` (whe
 
 For IV infusions, tell PKNCA the infusion duration via a `duration` column in the dose data frame and the `duration` argument to `PKNCAdose()`. PKNCA then:
 
-- Does **not** back-extrapolate `C0`: `auciv*` and `aumciv*` return the plain AUC and AUMC, `aucivpbext.*` returns `0`, and automatic infusion intervals keep the plain AUC family (`auclast`, `aucinf.obs`, `cl.inf.obs`, `deg.fluc`)
+- Does **not** back-extrapolate `C0`: `auciv*` and `aumciv*` return the plain AUC and AUMC, `aucivpbext.*` returns `0`, and automatic single-dose infusion intervals keep the plain AUC family (`auclast`, `aucinf.obs`, `aucpext.inf.obs`, `cl.inf.obs`)
 - Reports the concentration **at end of infusion** (`ceoi`)
 - Applies the IV correction to MRT: `MRT_infusion = AUMC/AUC − duration/2` (using `aumciv*` and `auciv*`, which equal the plain AUMC and AUC for an infusion)
 
@@ -551,13 +551,13 @@ o_dose_inf <- PKNCAdose(
 
 ### Infusion-specific parameter: `ceoi`
 
-`ceoi` is the concentration at the **end of infusion** — for an infusion, `ceoi` plays the role that Cmax plays for extravascular dosing. PKNCA interpolates it from the surrounding observed timepoints using the current AUC method. Interpolation rules are documented in the [dose-aware interpolation vignette](https://humanpred.github.io/pknca/articles/v21-methods-for-dose-aware-interpolation-and-extrapolation.html).
+`ceoi` is the **measured** concentration at the **end of infusion** (`time.dose + duration`) — for an infusion, `ceoi` plays the role that Cmax plays for extravascular dosing. It is not interpolated: if there is no non-missing sample at the end-of-infusion time (within floating-point rounding tolerance), `ceoi` returns `NA` with an exclusion reason. Here `Indometh` has a sample at 0.5 h, so a 0.5 h infusion returns that measured concentration.
 
 ```{r}
 inf_intervals <- data.frame(
   start      = 0,
   end        = Inf,
-  ceoi       = TRUE,    # concentration at end of infusion (interpolated)
+  ceoi       = TRUE,    # concentration measured at end of infusion (0.5 h)
   auclast    = TRUE,
   aucinf.obs = TRUE,
   half.life  = TRUE,
