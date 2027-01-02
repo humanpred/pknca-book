@@ -53,8 +53,7 @@ add.interval.col(
   formula_note   = NULL,                # note on the formula; also the PPANMETH fallback
   tier           = "uncommon",          # "common" or "uncommon"
   selection      = NULL,                # list(concept=, route=, dosing=, dosing_propagates=, secondary=)
-  historical_names = NULL,              # earlier names that still calculate, with a warning
-  by_route       = list()               # route-specific formalsmap and/or depends overrides
+  historical_names = NULL               # earlier names that still calculate, with a warning
 )
 ```
 
@@ -74,7 +73,6 @@ What each argument does, as of PKNCA 1.0.0:
 | `formula`, `formula_note` (≥ 1.0.0) | Documentation of the calculation. When the calculation function sets no `"method"` attribute, `formula_note` is reported in the `PPANMETH` column. |
 | `tier`, `selection` (≥ 1.0.0) | Classification used by automatic interval selection and reported by `pknca_parameter_table()`. A custom parameter is `"uncommon"` by default, so it is calculated only when requested by name. Dosing contexts declared in `selection = list(dosing = ...)` propagate automatically to dependent parameters (aborting with `pknca_error_selection_dosing_disjoint` on disjoint declarations); setting `dosing_propagates = FALSE` restricts only where the parameter is reported while still letting downstream parameters compute it. |
 | `historical_names` (≥ 1.0.0) | Earlier names of the parameter. Each is registered as an alias that calculates the same value under the old name, and a request for one warns (`pknca_warning_deprecated_parameter`); `pknca_parameter_renames()` lists them. A name may not be a parameter, an earlier name of another parameter, or given twice (`pknca_error_historical_name_conflict`). `NULL` keeps the earlier names the parameter already has. Registering your own parameter under a name that is an earlier name of a PKNCA parameter (for example `"cl.obs"`) replaces the alias for the session, with a `pknca_message_historical_name_replaced` message. |
-| `by_route` (≥ 1.0.0) | Named list keyed by route classes from `pknca_routes()`, where each entry supplies `formalsmap` and/or `depends` that replace the parameter's defaults for intervals of that route. Not supported when `FUN = NA` (including sparse-only parameters) and may not contain `pknca_ref()`. |
 | `sparse` | Retired (≥ 1.0.0). `sparse = TRUE` is an error; an explicit `sparse = FALSE` is accepted and does nothing. Register a sparse-only parameter with `FUN = NA` and `FUN_sparse` instead. |
 
 ### Available `unit_type` values

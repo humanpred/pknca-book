@@ -79,7 +79,7 @@ as.data.frame(o_nca) |>
   arrange(Subject, PPTESTCD)
 ```
 
-Imputation methods, including `start_conc0`, are described in the [Data Imputation vignette](https://humanpred.github.io/pknca/articles/v08-data-imputation.html). The zero imputed at the dose time keeps this chapter's examples short, but it is not the concentration after an IV bolus: the [`auciv*` family](#iv-route-auc-auciv) and the clearance and volume built on it (`cl.iv.*`, `vz.iv.*`) replace the first segment using the back-extrapolated C0. When `intervals` is omitted, the automatically generated intervals (≥ 0.13.0) treat an IV bolus the same way: they impute with `start_predose_conc0` (a predose concentration if there is one, else 0, keeping any concentration measured at the dose time) and add a separate request for `c0`.
+Imputation methods, including `start_conc0`, are described in the [Data Imputation vignette](https://humanpred.github.io/pknca/articles/v08-data-imputation.html). The zero imputed at the dose time keeps this chapter's examples short, but it is not the concentration after an IV bolus: the [`auciv*` family](#iv-route-auc-auciv) and the clearance and volume built on it (`cl.iv.*`, `vz.iv.*`, `vss.iv.*`) integrate the profile with back-extrapolated C0 after each IV bolus. When `intervals` is omitted, the automatically generated intervals (≥ 1.0.0) for a single IV bolus request the C0-back-extrapolated family (`aucivlast`, `aucivinf.obs`, `aucivpext.inf.obs`, `aucivpbext.inf.obs`, `cl.iv.inf.obs`) with `start_predose_conc0` imputation and place `c0` on a separate unimputed row.
 
 ---
 
@@ -94,7 +94,7 @@ For IV bolus, Cmax is the first measured concentration (no absorption phase). Tm
 | `cmax` | Maximum observed concentration |
 | `tmax` | Time of Cmax |
 | `cmin` | Minimum observed concentration in the interval |
-| `tmin` | Time of the minimum observed concentration (≥ 0.13.0) |
+| `tmin` | Time of the minimum observed concentration (≥ 1.0.0) |
 | `tfirst` | First time with a non-zero (non-BLQ) concentration |
 | `tlast` | Last time with a measurable concentration |
 | `clast.obs` | Observed concentration at `tlast` |
@@ -130,7 +130,7 @@ as.data.frame(o_nca_lm) |>
 
 ### C0 — extrapolated initial concentration
 
-For IV bolus, the true concentration at time 0 is not directly measured (the first sample is taken minutes later). When `c0` is requested, PKNCA tries a chain of methods and uses the first that succeeds: a measured, nonzero concentration at the dose time (`c0`); otherwise back-extrapolation of the semilog line through the first two measured post-dose concentrations (`logslope`); otherwise the first post-dose concentration (`c1`), then the minimum concentration (`cmin`), then zero (`set0`). Here the value at t = 0 is an imputed 0 rather than a measured concentration, so `logslope` supplies C0. With no measured concentration at all (every concentration missing), `c0` is `NA`, as `cmax` is, with a `pknca_warning_all_concentration_missing` warning (≥ 0.13.0; it was 0 from the `set0` step before).
+For IV bolus, the true concentration at time 0 is not directly measured (the first sample is taken minutes later). When `c0` is requested, PKNCA reads the unimputed concentrations (never imputed start points) and tries a chain of methods after BLQ cleaning, using the first that succeeds: a measured, nonzero concentration at the dose time that is strictly above the first post-dose concentration (`c0_above_c1`, so a predose trough at or below C1 is not mistaken for C0); otherwise back-extrapolation of the semilog line through the first two measured post-dose concentrations (`logslope`); otherwise the first post-dose concentration (`c1`), then the minimum concentration (`cmin`), then zero (`set0`). Here there is no measured sample at t = 0 (only an imputed 0, which `c0` ignores), so `logslope` supplies C0. With no measured concentration at all (every concentration missing), `c0` is `NA`, as `cmax` is, with a `pknca_warning_all_concentration_missing` warning (≥ 1.0.0; it was 0 from the `set0` step before).
 
 ```{r}
 iv_with_c0 <- data.frame(
@@ -264,7 +264,7 @@ bind_rows(
 
 With all points, the best fit uses the last three samples (5 to 8 h). Without the 8 h sample, the selected fit runs from 2 to 6 h with five points, and the half-life is shorter.
 
-Point selection can be combined with an imputation that adds a concentration, such as `start_conc0` (≥ 0.13.0): each `exclude_half.life` or `include_half.life` value follows its observation, and an observation added by imputation is neither included in nor excluded from the half-life. Before 0.13.0 the flags stayed in their row positions while the imputed point shifted the concentrations by one, so they selected the observation before the intended one; see the [Concentration Imputation chapter](imputation.qmd#values-that-follow-their-observation).
+Point selection can be combined with an imputation that adds a concentration, such as `start_conc0` (≥ 1.0.0): each `exclude_half.life` or `include_half.life` value follows its observation, and an observation added by imputation is neither included in nor excluded from the half-life. Before 1.0.0 the flags stayed in their row positions while the imputed point shifted the concentrations by one, so they selected the observation before the intended one; see the [Concentration Imputation chapter](imputation.qmd#values-that-follow-their-observation).
 
 ### Clearance and volume
 
@@ -280,14 +280,14 @@ For IV dosing, clearance and volume are obtained directly (no bioavailability fa
 | `vz.inf.pred` | CL.inf.pred / λz | Vz using predicted Clast |
 | `vss.inf.obs` | CL.inf.obs × MRT | Volume at steady state (observed) |
 | `vss.inf.pred` | CL.inf.pred × MRT | Volume at steady state (predicted) |
-| `vss.iv.inf.obs` | CL.inf.obs × MRT.iv.inf.obs | Vss with the IV MRT (infusion-duration correction) |
-| `cl.iv.inf.obs` | Dose / AUCiv,inf,obs | CL from the AUC with C0 back-extrapolation (≥ 0.13.0) |
-| `cl.iv.last` | Dose / AUCiv,last | As above, from `aucivlast` (≥ 0.13.0) |
-| `vz.iv.inf.obs` | CL.iv.inf.obs / λz | Vz from the back-extrapolated AUC (≥ 0.13.0) |
+| `vss.iv.inf.obs` | CL.iv.inf.obs × MRT.iv.inf.obs | Vss on the IV basis (C0 back-extrapolated for boluses; infusion-duration corrected) |
+| `cl.iv.inf.obs` | Dose / AUCiv,inf,obs | CL from the IV AUC (C0 back-extrapolated for boluses; plain AUC for infusions; ≥ 1.0.0) |
+| `cl.iv.last` | Dose / AUCiv,last | As above, from `aucivlast` (≥ 1.0.0) |
+| `vz.iv.inf.obs` | CL.iv.inf.obs / λz | Vz from the IV AUC (≥ 1.0.0) |
 
-PKNCA 0.13.0 completed these families across AUC bases: each of `cl.*`, `vz.*`, and `vss.*` has `.inf.obs`, `.inf.pred`, `.last`, `.all`, and interval-AUC (`.int.last`, `.int.all`, `.int.inf.obs`, `.int.inf.pred`) forms, and the IV bolus variants `cl.iv.*`, `vz.iv.*` (built on `auciv*`) and `vss.iv.*` (built on `mrt.iv.*`) come in the matching forms (`cl.iv.all`, `cl.ivint.last`, `cl.ivint.inf.obs`, `vz.iv.last`, `vss.ivint.all`, …). The names say which AUC each is calculated from; `cl.obs` and the other names without `.inf` are deprecated earlier names (see [Renamed parameters](intervals.qmd#renamed-parameters)). The full list is printed at the end of this chapter.
+PKNCA 1.0.0 completed these families across AUC bases: each of `cl.*`, `vz.*`, and `vss.*` has `.inf.obs`, `.inf.pred`, `.last`, `.all`, and interval-AUC (`.int.last`, `.int.all`, `.int.inf.obs`, `.int.inf.pred`) forms, and the IV variants `cl.iv.*`, `vz.iv.*`, and `vss.iv.*` (built on `auciv*`, `aumciv*`, and `mrt.iv.*`, which back-extrapolate C0 for boluses and return plain AUC/AUMC for infusions) come in the matching forms (`cl.iv.all`, `cl.ivint.last`, `cl.ivint.inf.obs`, `vz.iv.last`, `vss.ivint.all`, …). The names say which AUC each is calculated from; `cl.obs` and the other names without `.inf` are deprecated earlier names (see [Renamed parameters](intervals.qmd#renamed-parameters)). The full list is printed at the end of this chapter.
 
-Requesting the `.inf.obs` and `.inf.pred` forms together, as this example does to compare them, mixes two AUC bases, so `PKNCAdata()` warns (`pknca_warning_interval_inconsistent_parameters`, ≥ 0.13.0; see [Validating intervals](intervals.qmd#validating-intervals)). The same warning appears in the MRT, effective half-life, and elimination-rate examples below.
+Requesting the `.inf.obs` and `.inf.pred` forms together, as this example does to compare them, mixes two AUC bases, so `PKNCAdata()` warns (`pknca_warning_interval_inconsistent_parameters`, ≥ 1.0.0; see [Validating intervals](intervals.qmd#validating-intervals)). The same warning appears in the MRT, effective half-life, and elimination-rate examples below.
 
 ```{r}
 cl_params <- data.frame(
@@ -326,16 +326,16 @@ All MRT variants for IV:
 
 | Parameter | Meaning |
 |---|---|
-| `mrt.iv.last` | MRT using AUMClast and AUClast (IV correction) |
-| `mrt.iv.inf.obs` | MRT extrapolated to ∞, observed Clast (IV correction) |
-| `mrt.iv.inf.pred` | MRT extrapolated to ∞, predicted Clast (IV correction) |
-| `mrt.last` | MRT using AUMClast (no IV correction) |
-| `mrt.inf.obs` | MRT extrapolated to ∞, observed Clast (no IV correction) |
-| `mrt.inf.pred` | MRT extrapolated to ∞, predicted Clast (no IV correction) |
+| `mrt.iv.last` | MRT using `aumcivlast` and `aucivlast` minus mean input time |
+| `mrt.iv.inf.obs` | MRT extrapolated to ∞ using `aumcivinf.obs` and `aucivinf.obs` minus mean input time |
+| `mrt.iv.inf.pred` | MRT extrapolated to ∞ using `aumcivinf.pred` and `aucivinf.pred` minus mean input time |
+| `mrt.last` | MRT using plain `aumclast` and `auclast` (no C0 or infusion correction) |
+| `mrt.inf.obs` | MRT extrapolated to ∞ using plain `aumcinf.obs` and `aucinf.obs` |
+| `mrt.inf.pred` | MRT extrapolated to ∞ using plain `aumcinf.pred` and `aucinf.pred` |
 
-The other AUC bases follow the same naming: `mrt.all` / `mrt.iv.all` (AUCall), `mrt.int.*` / `mrt.ivint.*` (interval AUCs; ≥ 0.13.0), and the steady-state `mrt.md.*` and `mrt.ivmd.*` (see the [infusion section](#mrt-correction-for-infusions)).
+The other AUC bases follow the same naming: `mrt.all` / `mrt.iv.all` (AUCall), `mrt.int.*` / `mrt.ivint.*` (interval AUCs; ≥ 1.0.0), and the steady-state `mrt.md.*` and `mrt.ivmd.*` (see the [infusion section](#mrt-correction-for-infusions)).
 
-The IV-corrected variants (`mrt.iv.*`) subtract half the infusion duration from the raw AUMC/AUC ratio, while the non-IV variants (`mrt.*`) use the raw ratio — see [MRT correction for infusions](#mrt-correction-for-infusions) below for the formula and a worked example.
+The IV variants (`mrt.iv.*`) use `aumciv*` and `auciv*` (back-extrapolated C0 for boluses, plain AUMC/AUC for infusions) and subtract the mean input time (half the infusion duration for a single infusion at the interval start, zero for a bolus), while the non-IV variants (`mrt.*`) use the raw plain AUMC/AUC ratio — see [MRT correction for infusions](#mrt-correction-for-infusions) below for the formula and a worked example.
 
 ```{r}
 mrt_params <- data.frame(
@@ -409,37 +409,44 @@ as.data.frame(o_nca_eff) |>
 
 ### IV-route AUC (`auciv*`)
 
-`auciv*` parameters compute the AUC of an IV bolus with C0: the first segment, from the dose to the first sample, is integrated from the back-extrapolated `c0` (see [C0](#c0-extrapolated-initial-concentration) above) rather than from whatever concentration the data hold at time 0. Since PKNCA 0.13.0 they do not need a concentration at time 0 at all: when the profile starts after the dose, `c0` supplies it. The `aumciv*` parameters (≥ 0.13.0) do the same for the AUMC.
+All IV AUCs and AUMCs (`auciv*`, `aumciv*`, `aucivint.*`, and `aumcivint.*`, for both dense and sparse data) and every parameter calculated from them follow one unified dosing rule across every IV route (≥ 1.0.0):
+
+- **IV bolus:** `C0` is back-extrapolated after every IV bolus in `[start, end)` from the unimputed post-dose concentrations between that bolus and the next dose or interval end (using the same methods as `pk.calc.c0()`). No measured concentration at time 0 is required.
+- **IV infusion:** nothing is back-extrapolated; `auciv*` and `aumciv*` return the plain AUC and AUMC. When no sample was taken at the start of the infusion, the start concentration follows the same interpolation rule as `aucivint.*` (0 when there is no earlier dose).
+- **First dose and interval start:** the first dose in `[start, end)` must be an IV dose, and it may occur after `start` (any part of the interval before the first dose integrates like the plain AUC). If there is no dose in `[start, end)` or the first dose is not IV, `NA` is returned with an exclusion reason.
+- **Multiple IV doses in one interval:** `C0` is back-extrapolated after each IV bolus in `[start, end)` while infusions add nothing (splitting at each interior bolus while keeping AUMC weighted by time since `start`). Before a later IV bolus, a concentration directly before that bolus (not a post-bolus sample) is needed unless the preceding piece ends in BLQ, in which case the concentration before the bolus is `0`. Without one, concentrations are extrapolated to the bolus using `lambda.z` (or return `NA` if no half-life is available or if no concentration was measured between the preceding dose and the later bolus). `PPANMETH` records `"Extrapolation: half-life"` whenever the half-life was used, and half-life QC rules (`exclude_nca_span.ratio()`, `exclude_nca_min.hl.r.squared()`, and the other fit rules) never exclude `aucivlast`, `aucivall`, `aumcivlast`, `aumcivall`, `aucivint.*`, `aumcivint.*`, or parameters depending on half-life only through them.
 
 Complete `auciv*` family:
 
 | Parameter | Meaning |
 |---|---|
-| `aucivlast` | AUC(0–last), IV method (C0 back-extrapolated) |
-| `aucivall` | AUC(0–last), IV method, BLQ treated as 0 |
-| `aucivinf.obs` | AUC(0–∞) IV method, observed Clast |
-| `aucivinf.pred` | AUC(0–∞) IV method, predicted Clast |
-| `aucivint.last` | AUC over interval [start,end], IV method, AUClast extrapolation |
-| `aucivint.all` | AUC over interval [start,end], IV method, AUCall extrapolation |
-| `aucivint.inf.obs`, `aucivint.inf.pred` | AUC over interval [start,end], IV method, extrapolated with λz from the observed or predicted Clast (≥ 0.13.0) |
-| `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all`, `aumcivint.inf.obs`, `aumcivint.inf.pred` | The matching AUMCs, IV method |
-| `aucivpbext.last` | % of `aucivlast` contributed by back-extrapolation — the C0 segment before the first measured sample |
-| `aucivpbext.all` | % of `aucivall` contributed by the back-extrapolated C0 segment |
-| `aucivpbext.inf.obs` | % of `aucivinf.obs` contributed by the back-extrapolated C0 segment |
-| `aucivpbext.inf.pred` | % of `aucivinf.pred` contributed by the back-extrapolated C0 segment |
-| `aucivpbext.int.last` | % of `aucivint.last` contributed by the back-extrapolated C0 segment |
-| `aucivpbext.int.all` | % of `aucivint.all` contributed by the back-extrapolated C0 segment |
+| `aucivlast` | AUC(0–last), IV rule (C0 back-extrapolated after boluses; plain AUC for infusions) |
+| `aucivall` | AUC(0–last), IV rule, post-Tlast BLQ treated as 0 |
+| `aucivinf.obs` | AUC(0–∞), IV rule, observed Clast |
+| `aucivinf.pred` | AUC(0–∞), IV rule, predicted Clast |
+| `aucivpext.inf.obs`, `aucivpext.inf.pred` | % of `aucivinf.obs` or `aucivinf.pred` extrapolated beyond Tlast (≥ 1.0.0) |
+| `aucivint.last` | AUC over interval [start,end], IV rule, AUClast extrapolation |
+| `aucivint.all` | AUC over interval [start,end], IV rule, AUCall extrapolation |
+| `aucivint.inf.obs`, `aucivint.inf.pred` | AUC over interval [start,end], IV rule, extrapolated with λz from the observed or predicted Clast (≥ 1.0.0) |
+| `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all`, `aumcivint.inf.obs`, `aumcivint.inf.pred` | The matching AUMCs, IV rule (≥ 1.0.0) |
+| `aucivpbext.last`, `aucivpbext.all`, `aucivpbext.inf.obs`, `aucivpbext.inf.pred`, `aucivpbext.int.last`, `aucivpbext.int.all` | % of the IV AUC contributed by C0 back-extrapolation (single IV bolus at interval start with measured start concentration only; `0` for infusions; `NA` otherwise) |
 
-The percent back-extrapolated, `100 × (1 − AUC / AUCiv)`, compares the IV AUC with the ordinary AUC calculated from the data, so it needs a concentration at time 0 in the data: one that was measured, or one imputed as here. Without any concentration at time 0, `aucivpbext*` is `NA` (≥ 0.13.0) with the reason "Percent back-extrapolated requires a measured concentration at time 0", because the ordinary AUC then either cannot be calculated or already extrapolates back to time 0 and does not describe the observed part.
+#### Percent back-extrapolated (`aucivpbext.*`)
 
-The IV interval AUCs (`aucivint.*` and `aumcivint.*`) are calculated by `pk.calc.auciv.int()` and `pk.calc.aumciv.int()` (≥ 0.13.0). They back-extrapolate C0 of the IV bolus that starts the interval from the concentrations after it and replace the first segment of the interval AUC, which starts from the concentration before the dose, with one that starts from that C0. So an interval starting at a later dose no longer takes the predose trough as C0, and over an interval that ends at a sample, `aucivint.inf.*` equals `aucivint.last`. When the interval starts at the first dose and a nonzero concentration was measured at the dose time, that measurement is C0, as for `aucivlast`, so the IV interval AUCs equal `aucint.*` and the percent back-extrapolated is 0. An interval that starts at an IV infusion has nothing to back-extrapolate and gives the interval AUC; an interval that does not start at an IV dose gives `NA` with the reason. `aucivpbext.int.*` is the percent back-extrapolated relative to the start concentration of the interval AUC, which is now the imputed one when the interval imputes it; where that is above C0 (a profile that rises after the dose), it is `NA` with a `pknca_warning_auciv_pbext_negative` warning.
+The percent back-extrapolated, `100 × (1 − AUC / AUCiv)`, is calculated only for a **single IV bolus at the start of the interval** and requires a **measured** (unimputed) concentration at the interval start (≥ 1.0.0). An imputed concentration at `start` (such as from `start_conc0` or `start_predose_conc0`) does not count: without a measured concentration at `start`, `aucivpbext.*` returns `NA` with the exclusion reason `"Percent back-extrapolated requires a measured concentration at time 0"`, because the plain AUC does not describe an observed start segment. For an interval containing only IV infusions (no IV bolus), nothing is back-extrapolated and `aucivpbext.*` returns `0`. For multiple doses with a bolus, or a bolus after `start`, `aucivpbext.*` returns `NA` with `"The percent back-extrapolated is calculated only for a single IV bolus at the start of the interval"`. When the dose-time concentration exceeds C0 so `auciv < auc`, `aucivpbext.*` returns `NA` with a `pknca_warning_auciv_pbext_negative` warning.
 
-This example uses `start_predose_conc0`, the imputation that the automatic intervals use for an IV bolus (Indometh has no predose samples, so it imputes 0 at the dose time, as `start_conc0` would):
+#### IV interval AUCs (`aucivint.*` and `aumcivint.*`)
+
+`pk.calc.auciv.int()` and `pk.calc.aumciv.int()` (≥ 1.0.0) apply the same unified IV rule over a finite window `[start, end]`: they back-extrapolate `C0` after every IV bolus in `[start, end)` from unimputed post-dose concentrations (so an interval starting at a later dose does not take the predose trough as `C0`), return the plain interval AUC/AUMC for an infusion, extrapolate to an interior bolus with `lambda.z` when no pre-bolus sample or trailing BLQ is present, and return `NA` with an exclusion reason when there is no dose in `[start, end)` or the first dose is not IV.
+
+This example uses `start_predose_conc0`, the imputation that automatic intervals use for an IV bolus. Because `Indometh` has no measured sample at time 0, `auciv*` and `aumciv*` calculate from back-extrapolated `C0`, whereas `aucivpbext.*` returns `NA` with its exclusion reason:
 
 ```{r}
 auciv_params <- data.frame(
   start              = 0,
   end                = Inf,
+  auclast            = TRUE,
+  aucinf.obs         = TRUE,
   aucivlast          = TRUE,
   aucivall           = TRUE,
   aucivinf.obs       = TRUE,
@@ -454,20 +461,68 @@ auciv_params <- data.frame(
 o_nca_auciv <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = auciv_params,
                                 impute = "start_predose_conc0"))
 
-as.data.frame(o_nca_auciv) |>
+as.data.frame(o_nca_auciv, filter_excluded = FALSE) |>
   filter(grepl("^(auciv|aumciv)", PPTESTCD)) |>
-  select(Subject, PPTESTCD, PPORRES) |>
+  select(Subject, PPTESTCD, PPORRES, exclude) |>
   arrange(Subject, PPTESTCD)
 ```
 
 ```{r}
 #| include: false
-pbext <- as.data.frame(o_nca_auciv) |>
-  filter(grepl("^aucivpbext", PPTESTCD)) |>
-  pull(PPORRES)
+d_iv_share <- as.data.frame(o_nca_auciv) |>
+  filter(PPTESTCD %in% c("auclast", "aucivlast", "aucinf.obs", "aucivinf.obs")) |>
+  select(Subject, PPTESTCD, PPORRES) |>
+  tidyr::pivot_wider(names_from = PPTESTCD, values_from = PPORRES) |>
+  mutate(
+    pct_last = 100 * (1 - auclast / aucivlast),
+    pct_inf  = 100 * (1 - aucinf.obs / aucivinf.obs)
+  )
+pbext_min <- min(c(d_iv_share$pct_last, d_iv_share$pct_inf))
+pbext_max <- max(c(d_iv_share$pct_last, d_iv_share$pct_inf))
 ```
 
-> **When to use `auciv*` vs `auclast`/`aucinf.obs`:** For an IV bolus sampled after the dose, `aucivlast` and `aucivinf.obs` give the more theoretically correct AUC, and `cl.iv.*` / `vz.iv.*` carry it into clearance and volume. `aucivpbext*` shows how much of that AUC came from back-extrapolation; for Indometh it is `r round(min(pbext))`–`r round(max(pbext))`% depending on the subject and AUC, so the choice matters here.
+> **When to use `auciv*` vs `auclast`/`aucinf.obs`:** For an IV bolus sampled after the dose, `aucivlast` and `aucivinf.obs` give the more theoretically correct AUC, and `cl.iv.*`, `vz.iv.*`, `mrt.iv.*`, and `vss.iv.*` carry it through derived parameters. Comparing `aucivlast`/`aucivinf.obs` against the zero-imputed `auclast`/`aucinf.obs` on `Indometh`, back-extrapolation accounts for `r round(pbext_min)`–`r round(pbext_max)`% of the IV AUC depending on the subject and parameter, so the choice matters here. (When a predose sample of `0` is actually measured at time 0, `aucivpbext.*` reports those exact percentages.)
+
+#### Multiple IV doses in one interval
+
+When an interval spans more than one IV dose, `auciv*` and `aumciv*` back-extrapolate `C0` after each IV bolus while leaving infusions unextrapolated. Below, a one-compartment drug (dose 100, k = 0.15/h, V = 10) is given as two IV boluses at 0 and 24 h. With a predose sample at 24 h, the half-life is not needed for the gap; without a sample at 24 h, `aucivlast` extrapolates from the last sample before 24 h to 24 h using `lambda.z` and notes `"Extrapolation: half-life"` in `PPANMETH`:
+
+```{r}
+t_2b <- c(0, 0.5, 1, 2, 4, 8, 12, 24, 24.5, 25, 26, 28, 32, 36, 48)
+c_2b <- 10 * exp(-0.15 * t_2b) + ifelse(t_2b > 24, 10 * exp(-0.15 * (t_2b - 24)), 0)
+c_2b[t_2b == 0] <- 0
+d_dose_2b <- data.frame(ID = 1, time = c(0, 24), dose = 100, duration = 0)
+int_2b <- data.frame(start = 0, end = 48, aucivlast = TRUE, aucivpbext.last = TRUE)
+
+o_2b_trough <- pk.nca(PKNCAdata(
+  PKNCAconc(data.frame(ID = 1, time = t_2b, conc = c_2b), conc ~ time | ID),
+  PKNCAdose(d_dose_2b, dose ~ time | ID, route = "intravascular", duration = "duration"),
+  intervals = int_2b
+))
+o_2b_gap <- pk.nca(PKNCAdata(
+  PKNCAconc(data.frame(ID = 1, time = t_2b[t_2b != 24], conc = c_2b[t_2b != 24]), conc ~ time | ID),
+  PKNCAdose(d_dose_2b, dose ~ time | ID, route = "intravascular", duration = "duration"),
+  intervals = int_2b
+))
+
+bind_rows(
+  as.data.frame(o_2b_trough, filter_excluded = FALSE) |> mutate(case = "24 h trough present"),
+  as.data.frame(o_2b_gap, filter_excluded = FALSE) |> mutate(case = "24 h trough missing")
+) |>
+  filter(PPTESTCD %in% c("aucivlast", "aucivpbext.last")) |>
+  select(case, PPTESTCD, PPORRES, PPANMETH, exclude)
+```
+
+Both cases recover `aucivlast = 131.46`, and `aucivpbext.last` is `NA` because the interval holds more than one dose. If a profile ends in BLQ before the second bolus, that BLQ counts as `0` and no half-life is needed; if a pre-bolus sample is missing and no half-life can be estimated, `aucivlast` returns `NA` with an exclusion reason.
+
+### Degree of fluctuation (`deg.fluc` and `deg.fluc.iv`)
+
+PKNCA provides two degree-of-fluctuation parameters over a finite interval:
+
+- `deg.fluc` **always** uses the plain average concentration `cav.last` (`100 × (Cmax − Cmin) / cav.last`), for every route.
+- `deg.fluc.iv` (≥ 1.0.0; CDISC code `DEGFLCIV`) uses the IV average concentration `cav.iv.last` (`100 × (Cmax − Cmin) / cav.iv.last`). For an IV bolus it reflects the back-extrapolated `C0`; for an IV infusion `cav.iv.last` equals `cav.last`, so `deg.fluc.iv` equals `deg.fluc`.
+
+Automatic interval tables for repeated IV bolus dosing select `deg.fluc.iv` (when fluctuation is requested or `tier = "all"`), while infusions and extravascular routes select `deg.fluc`. See the [Multiple-Dose chapter](multiple-dose.qmd) for full details.
 
 ---
 
@@ -475,8 +530,9 @@ pbext <- as.data.frame(o_nca_auciv) |>
 
 For IV infusions, tell PKNCA the infusion duration via a `duration` column in the dose data frame and the `duration` argument to `PKNCAdose()`. PKNCA then:
 
-- Interpolates the concentration **at end of infusion** (`ceoi`) from the surrounding measured timepoints
-- Applies the IV correction to MRT: `MRT_infusion = AUMC/AUC − duration/2`
+- Does **not** back-extrapolate `C0`: `auciv*` and `aumciv*` return the plain AUC and AUMC, `aucivpbext.*` returns `0`, and automatic infusion intervals keep the plain AUC family (`auclast`, `aucinf.obs`, `cl.inf.obs`, `deg.fluc`)
+- Reports the concentration **at end of infusion** (`ceoi`)
+- Applies the IV correction to MRT: `MRT_infusion = AUMC/AUC − duration/2` (using `aumciv*` and `auciv*`, which equal the plain AUMC and AUC for an infusion)
 
 The Indomethacin dataset is IV bolus, but we can re-label the dose as a 30-minute (0.5 h) infusion to illustrate the workflow. The concentration data are unchanged; only the dose metadata differs.
 
@@ -529,7 +585,7 @@ $$\text{MRT}_{IV} = \frac{\text{AUMC}}{\text{AUC}} - \frac{\text{duration}}{2}$$
 
 For an IV bolus (`duration = 0`) the correction is zero. For a 0.5 h infusion, the correction is 0.25 h. Any deviation from theory comes from the trapezoidal AUMC/AUC estimate itself, not from the correction term.
 
-When an interval has more than one dose row, such as a variable-rate infusion given as one row per constant-rate segment, the correction is the dose-weighted mean input time, $\sum \text{dose}_i (t_i + \text{duration}_i/2) / \sum \text{dose}_i$, with times relative to the interval start, and every `mrt.iv.*`, `mrt.ivint.*`, and `mrt.ivmd.*` parameter (and the `vss`, `kel`, and `thalf.eff` parameters calculated from them) is one value per interval (≥ 0.13.0; before, one wrong value was reported per dose row). The same formula covers a single infusion that starts after the interval start and a bolus plus an infusion. Here subject 1 gets a 10 mg loading infusion over 0.5 h followed by 15 mg over 1.5 h; the dose rows give the `rate`, from which `PKNCAdose()` calculates each duration (≥ 0.13.0 for more than one dose row with `rate`):
+When an interval has more than one dose row, such as a variable-rate infusion given as one row per constant-rate segment, the correction is the dose-weighted mean input time, $\sum \text{dose}_i (t_i + \text{duration}_i/2) / \sum \text{dose}_i$, with times relative to the interval start, and every `mrt.iv.*`, `mrt.ivint.*`, and `mrt.ivmd.*` parameter (and the `vss`, `kel`, and `thalf.eff` parameters calculated from them) is one value per interval (≥ 1.0.0; before, one wrong value was reported per dose row). The same formula covers a single infusion that starts after the interval start and a bolus plus an infusion. Here subject 1 gets a 10 mg loading infusion over 0.5 h followed by 15 mg over 1.5 h; the dose rows give the `rate`, from which `PKNCAdose()` calculates each duration (≥ 1.0.0 for more than one dose row with `rate`):
 
 ```{r}
 d_conc_vr <- d_conc |>
@@ -554,11 +610,11 @@ sum(c(10, 15) * (c(0, 0.5) + c(0.5, 1.5) / 2)) / sum(c(10, 15))
 d_vr$PPORRES[d_vr$PPTESTCD == "mrt.last"] - d_vr$PPORRES[d_vr$PPTESTCD == "mrt.iv.last"]
 ```
 
-`pk.calc.mrt.iv()` and `pk.calc.mrt.md.iv()` take `dose` and `time.dose` to weight more than one dose. `ceoi`, by contrast, needs one infusion per interval: with more than one dose row it is a clear error asking for a separate interval for each infusion (≥ 0.13.0), and a negative `duration.dose` is an error too. A `rate` with no dose amount (a formula without a left side) is the error `pknca_error_rate_without_dose`.
+`pk.calc.mrt.iv()` and `pk.calc.mrt.md.iv()` take `dose` and `time.dose` to weight more than one dose. `ceoi`, by contrast, needs one infusion per interval: with more than one dose row it returns `NA` with an exclusion reason asking for a separate interval for each infusion (≥ 1.0.0), and a negative `duration.dose` is an error. A `rate` with no dose amount (a formula without a left side) is the error `pknca_error_rate_without_dose`.
 
 Use `mrt.iv.inf.obs` (extrapolated to ∞) when the terminal phase is well characterized and `mrt.iv.last` (to last measurable) otherwise.
 
-At steady state after repeated infusions, use `mrt.ivmd.inf.obs` / `mrt.ivmd.inf.pred` and `vss.ivmd.inf.obs` / `vss.ivmd.inf.pred` (≥ 0.13.0). They subtract half the infusion duration, which `mrt.md.*` and `vss.md.*` do not, so for an infusion those are high by `duration/2` (MRT) and by `cl.last × duration/2` (Vss). All of them need the dosing interval `tau`, which is detected from the dose times or given as a `tau` column of the intervals; see the [Multiple-Dose chapter](multiple-dose.qmd).
+At steady state after repeated IV dosing (boluses or infusions), use `mrt.ivmd.inf.obs` / `mrt.ivmd.inf.pred` and `vss.ivmd.inf.obs` / `vss.ivmd.inf.pred` (≥ 1.0.0). They use the IV AUCs, AUMCs, and clearances (`aucivint.inf.*`, `aumcivint.inf.*`, `aucivinf.*`, and `cl.ivint.inf.*`) and subtract the mean input time (half the infusion duration for a single infusion at the interval start, zero for a bolus), which `mrt.md.*` and `vss.md.*` do not; for an infusion, `mrt.md.*` and `vss.md.*` are high by `duration/2` (MRT) and by `cl.int.inf.* × duration/2` (Vss). All of them need the dosing interval `tau`, which is detected from the dose times or given as a `tau` column of the intervals; see the [Multiple-Dose chapter](multiple-dose.qmd).
 
 ---
 
@@ -583,7 +639,7 @@ as.data.frame(o_nca_partial) |>
   arrange(Subject)
 ```
 
-`auclast` integrates only the measured points inside the window. For an AUC over exactly 0–4 h whether or not a sample falls at 4 h, request `aucint.last` (or `aucint.all`, `aucint.inf.obs`, `aucint.inf.pred`), which interpolate or extrapolate to the window ends; `aucivint.last`, `aucivint.all`, `aucivint.inf.obs`, and `aucivint.inf.pred` do the same with the IV C0. Every `aucint` parameter is dose-aware since PKNCA 0.13.0, so the former `aucint.*.dose` variants are deprecated earlier names of the parameters without `.dose`; see the [AUC chapter](auc-methods.qmd) and [Dose-Aware Interpolation chapter](dose-aware-interpolation.qmd).
+`auclast` integrates only the measured points inside the window. For an AUC over exactly 0–4 h whether or not a sample falls at 4 h, request `aucint.last` (or `aucint.all`, `aucint.inf.obs`, `aucint.inf.pred`), which interpolate or extrapolate to the window ends; `aucivint.last`, `aucivint.all`, `aucivint.inf.obs`, and `aucivint.inf.pred` apply the unified IV rule over the window. Every `aucint` parameter is dose-aware since PKNCA 1.0.0, so the former `aucint.*.dose` variants are deprecated earlier names of the parameters without `.dose`; see the [AUC chapter](auc-methods.qmd) and [Dose-Aware Interpolation chapter](dose-aware-interpolation.qmd).
 
 Interval semantics are explained in [Selection of Calculation Intervals](https://humanpred.github.io/pknca/articles/v03-selection-of-calculation-intervals.html).
 
@@ -676,14 +732,16 @@ iv_relevant <- c(
   "aucint.last", "aucint.all", "aucint.inf.obs", "aucint.inf.pred",
   # IV-specific AUC and AUMC
   "aucivlast", "aucivall", "aucivinf.obs", "aucivinf.pred",
+  "aucivpext.inf.obs", "aucivpext.inf.pred",
   "aucivint.last", "aucivint.all", "aucivint.inf.obs", "aucivint.inf.pred",
   "aucivpbext.last", "aucivpbext.all", "aucivpbext.inf.obs", "aucivpbext.inf.pred",
   "aucivpbext.int.last", "aucivpbext.int.all",
   "aumcivlast", "aumcivall", "aumcivinf.obs", "aumcivinf.pred",
   "aumcivint.last", "aumcivint.all", "aumcivint.inf.obs", "aumcivint.inf.pred",
-  # Average concentration
+  # Average concentration and fluctuation
   "cav.last", "cav.all", "cav.iv.last", "cav.iv.all",
   "cav.ivint.last", "cav.ivint.all", "cav.ivint.inf.obs", "cav.ivint.inf.pred",
+  "deg.fluc", "deg.fluc.iv",
   # AUMC
   "aumclast", "aumcall", "aumcinf.obs", "aumcinf.pred",
   "aumcint.last", "aumcint.all", "aumcint.inf.obs", "aumcint.inf.pred",
@@ -725,7 +783,7 @@ sort(names(interval_cols)[names(interval_cols) %in% iv_relevant])
 setdiff(iv_relevant, names(interval_cols))
 ```
 
-This list is curated. `pknca_parameter_table()` (≥ 0.13.0) records the routes each registered parameter applies to, so the parameters for an IV bolus can be listed directly; for example, those that apply to an IV bolus but not to extravascular dosing:
+This list is curated. `pknca_parameter_table()` (≥ 1.0.0) records the routes each registered parameter applies to, so the parameters for an IV bolus can be listed directly; for example, those that apply to an IV bolus but not to extravascular dosing:
 
 ```{r}
 d_param_table <- pknca_parameter_table()

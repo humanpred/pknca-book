@@ -31,7 +31,7 @@ PKNCA offers four families of AUC — AUClast, AUCall, AUCinf (in observed and p
 | `aucinf.pred` | Extrapolated to ∞ (using predicted Clast from λz fit) | — | When Clast is noisy |
 | `aucint.*` | Any user-defined time window (dose-aware, ≥ 1.0.0) | Follows the `.last`, `.all`, or `.inf` suffix | Partial AUC, bioequivalence |
 
-Two related families use the same suffixes: `auciv*` (IV bolus AUCs that back-extrapolate C0; see the [IV dosing chapter](intravascular.qmd)) and, for sparse sampling, the `_se`/`_df` companions such as `auclast_se` (see the [sparse NCA chapter](sparse.qmd)).
+Two related families use the same suffixes: `auciv*` and `aucivint.*` (IV AUCs that back-extrapolate C0 after each IV bolus and return the plain AUC for IV infusions; see the [IV dosing chapter](intravascular.qmd)) and, for sparse sampling, the `_se`/`_df` companions such as `auclast_se` (see the [sparse NCA chapter](sparse.qmd)).
 
 Each AUC row in the `pk.nca()` results records its integration method in the `PPANMETH` column (≥ 1.0.0), for example `"AUC: lin up/log down"`. A direct call such as `pk.calc.auc.last()` returns its value with the same text in a `"method"` attribute; use `as.numeric()` to drop it before comparing the value to a bare number.
 
@@ -102,7 +102,7 @@ as.data.frame(o_nca_partial) |>
 
 Every `aucint.*` parameter is **dose-aware** (≥ 1.0.0) whenever dosing data are given: it uses dose-aware interpolation (`interp.extrap.conc.dose()`) at the interval start and end, and it uses the route and duration of each dose, so an IV bolus is not treated as an extravascular dose. Several rules follow from that:
 
-- **Finite `end` required in `pk.nca()`.** Requesting any interval AUC or AUMC (`aucint.*`, `aumcint.*`) or a parameter derived from one (`cav.int.*`, `cl.int.*`, etc.) on an interval with `end = Inf` stops with `pknca_error_aucint_infinite_end`, naming the non-interval parameter to use instead (`auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`) or asking for a finite `end`.
+- **Finite `end` required in `pk.nca()`.** Requesting any interval AUC or AUMC (`aucint.*`, `aumcint.*`, `aucivint.*`, `aumcivint.*`) or a parameter derived from one (`cav.int.*`, `cl.int.*`, `cl.ivint.*`, etc.) on an interval with `end = Inf` stops with `pknca_error_aucint_infinite_end`, naming the non-interval parameter to use instead (`auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`, or their IV counterparts) or asking for a finite `end`.
 - **The profile ends at the next dose.** The profile being integrated ends at the first dose at or after `end`, so a concentration measured after that dose is never interpolated back into the window. When the window covers a whole dosing interval, `aucint.last` and `aucint.all` equal `auclast` and `aucall`.
 - **BLQ rules apply per dose profile (≥ 1.0.0).** `conc.blq` is applied separately to each dose profile rather than across all doses combined, so a measured zero trough between two doses is kept instead of being dropped as a middle BLQ (in 0.12.1 it was dropped). At an IV bolus dose time, a concentration strictly above the surrounding samples counts as post-bolus and belongs only to the new dose; see the [Dose-aware interpolation chapter](dose-aware-interpolation.qmd).
 - **Only `start` and `end` are estimated.** A dose *inside* the window is integrated across using the concentrations measured on either side of it; no concentration is imputed at that dose.
@@ -380,7 +380,7 @@ $$\text{AUMC} = \int_0^{t_{\mathrm{last}}} t \cdot C(t) \, dt$$
 | `aumcinf.obs` | AUMC extrapolated to ∞, observed Clast |
 | `aumcinf.pred` | AUMC extrapolated to ∞, predicted Clast |
 | `aumcint.last`, `aumcint.all`, `aumcint.inf.obs`, `aumcint.inf.pred` (≥ 1.0.0) | AUMC over a time window, dose-aware (see [Interval AUMC](#interval-aumc)) |
-| `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all` (≥ 1.0.0) | IV bolus AUMC with C0 back-extrapolation (see the [IV dosing chapter](intravascular.qmd)) |
+| `aumcivlast`, `aumcivall`, `aumcivinf.obs`, `aumcivinf.pred`, `aumcivint.last`, `aumcivint.all`, `aumcivint.inf.obs`, `aumcivint.inf.pred` (≥ 1.0.0) | IV AUMC: C0 back-extrapolated after IV boluses, plain AUMC for IV infusions (see the [IV dosing chapter](intravascular.qmd)) |
 
 ```{r}
 aumc_interval <- data.frame(
@@ -487,7 +487,7 @@ as.data.frame(o_nca_td) |>
 
 ### Average concentration (`cav.*`)
 
-The average concentration is an AUC divided by the interval duration (`end − start`). PKNCA provides one for every interval-bounded AUC: `cav.last` (from `auclast`; formerly `cav`), `cav.all` (≥ 1.0.0, from `aucall`), the `cav.int.*` family below, and, for IV bolus dosing, `cav.iv.last`, `cav.iv.all`, and `cav.ivint.*` (≥ 1.0.0, from the `auciv*` AUCs). There is no Cav from AUCinf,obs or AUCinf,pred, which include area past the interval. `deg.fluc` is calculated from `cav.last` (or `cav.iv.last` for a single IV bolus interval); see the [Multiple-Dose chapter](multiple-dose.qmd).
+The average concentration is an AUC divided by the interval duration (`end − start`). PKNCA provides one for every interval-bounded AUC: `cav.last` (from `auclast`; formerly `cav`), `cav.all` (≥ 1.0.0, from `aucall`), the `cav.int.*` family below, and, for IV dosing, `cav.iv.last`, `cav.iv.all`, and `cav.ivint.*` (≥ 1.0.0, from the `auciv*` and `aucivint.*` AUCs). There is no Cav from AUCinf,obs or AUCinf,pred, which include area past the interval. `deg.fluc` is always calculated from `cav.last`, while `deg.fluc.iv` (≥ 1.0.0) is calculated from `cav.iv.last`; see the [Multiple-Dose chapter](multiple-dose.qmd).
 
 ```{r}
 # One row per AUC basis
@@ -498,7 +498,7 @@ as.data.frame(pk.nca(PKNCAdata(o_conc, o_dose, intervals = d_cav_basis))) |>
   select(start, end, PPTESTCD, PPORRES)
 ```
 
-Subject 1's last sample within 0–24 h (12.12 h) is measurable, so `cav.last` and `cav.all` agree. Both divide an AUC that stops at that sample by the full 24 h, which is why they are lower than `cav.int.last` over the same window below (6.08), whose `aucint.last` interpolates to 24 h. Each is requested on its own row because AUClast and AUCall are different bases (see the next paragraph). Requesting `cav.last` or `cav.all` with `end = Inf` warns (`pknca_warning_interval_inconsistent_parameters` and `pknca_warning_cav_infinite_interval`), returns `0`, and marks the row excluded with `"The interval has no finite end"` (and `deg.fluc` returns `NA` with `"The interval has no finite end; Cav is zero"`).
+Subject 1's last sample within 0–24 h (12.12 h) is measurable, so `cav.last` and `cav.all` agree. Both divide an AUC that stops at that sample by the full 24 h, which is why they are lower than `cav.int.last` over the same window below (6.08), whose `aucint.last` interpolates to 24 h. Each is requested on its own row because AUClast and AUCall are different bases (see the next paragraph). Requesting `cav.last` or `cav.all` with `end = Inf` warns (`pknca_warning_interval_inconsistent_parameters` and `pknca_warning_cav_infinite_interval`), returns `0`, and marks the row excluded with `"The interval has no finite end"` (and `deg.fluc` and `deg.fluc.iv` return `NA` with `"The interval has no finite end; Cav is zero"`).
 
 ### Cav over a specific interval (`cav.int.*`)
 

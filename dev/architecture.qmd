@@ -103,7 +103,6 @@ Each entry contains:
 | `pptest_cdisc` | CDISC PPTEST label, in the same forms (≥ 1.0.0) |
 | `formula`, `formula_note` | LaTeX formula and note for documentation; `formula_note` is the `PPANMETH` fallback (≥ 1.0.0) |
 | `tier`, `selection` | Classification for automatic interval selection (≥ 1.0.0) |
-| `by_route` | Route-specific `formalsmap` and/or `depends` overrides keyed by `pknca_routes()` (≥ 1.0.0) |
 | `historical_names` | Optional character vector of deprecated aliases on parameters that declare earlier names (≥ 1.0.0) |
 
 The registry has no `sparse` field (≥ 1.0.0): `add.interval.col(sparse = TRUE)` is retired and is an error. Whether a parameter needs sparse data is derived from the registration (a `FUN_sparse` and no `FUN`) and reported by `pknca_parameter_table()`, together with each parameter's concept, tier, and route and dosing contexts. Running an NCA does not change what `get.interval.cols()` returns (≥ 1.0.0).

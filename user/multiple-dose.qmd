@@ -124,7 +124,7 @@ as.data.frame(o_nca_ss) |>
 
 ### Cav — average concentration
 
-`cav.last = AUCτ / τ`. Useful for computing clearance at steady state (CL/F = dose / (AUCτ)). Always request `cav.*` and `deg.fluc` over a finite interval: when `end = Inf` with a finite AUC, `cav.*` returns `0` with a `pknca_warning_cav_infinite_interval` warning (once per `pk.nca()` run) and exclusion reason `"The interval has no finite end"`, while `deg.fluc` returns `NA` with `"The interval has no finite end; Cav is zero"`.
+`cav.last = AUCτ / τ`. Useful for computing clearance at steady state (CL/F = dose / (AUCτ)). Always request `cav.*`, `deg.fluc`, and `deg.fluc.iv` over a finite interval: when `end = Inf` with a finite AUC, `cav.*` returns `0` with a `pknca_warning_cav_infinite_interval` warning (once per `pk.nca()` run) and exclusion reason `"The interval has no finite end"`, while `deg.fluc` and `deg.fluc.iv` return `NA` with `"The interval has no finite end; Cav is zero"`.
 
 ```{r}
 as.data.frame(o_nca_ss) |>
@@ -142,10 +142,11 @@ These describe how much concentrations vary within a dosing interval — importa
 | Parameter | Formula |
 |---|---|
 | `ptr` | Cmax / Ctrough |
-| `deg.fluc` | (Cmax − Cmin) / Cav × 100% |
+| `deg.fluc` | (Cmax − Cmin) / `cav.last` × 100% |
+| `deg.fluc.iv` | (Cmax − Cmin) / `cav.iv.last` × 100% (≥ 1.0.0) |
 | `swing` | (Cmax − Cmin) / Cmin × 100% |
 
-`deg.fluc` is calculated from `cav.last` (the earlier name `cav` still works with a deprecation warning). A missing `cmin` or `cmax` gives an `NA` `swing` (≥ 1.0.0; in 0.12.1 it stopped `pk.nca()`), and a `cmin` of zero or below gives `Inf`.
+`deg.fluc` is always calculated from the plain `cav.last` for every route (the earlier name `cav` still works with a deprecation warning). For IV bolus dosing with back-extrapolated C0, use `deg.fluc.iv` (≥ 1.0.0), which uses `cav.iv.last` (for IV infusions, `cav.iv.last` equals `cav.last`, so `deg.fluc.iv` equals `deg.fluc`). A missing `cmin` or `cmax` gives an `NA` `swing` (≥ 1.0.0; in 0.12.1 it stopped `pk.nca()`), and a `cmin` of zero or below gives `Inf`.
 
 ```{r}
 as.data.frame(o_nca_ss) |>
@@ -302,7 +303,7 @@ as.data.frame(o_nca_md) |>
 
 For the one-compartment model used in the simulation, MRT is 1/ke + 1/ka ≈ 13.2 h at the typical ke of 0.08/h. The individual estimates (10.1 to 14.9 h) spread around that value because each subject has its own ke.
 
-If τ can be neither given nor detected, these parameters are `NA` with a `pknca_warning_tau_undetermined` warning. PKNCA does not fall back to the single-dose equation. For IV infusions, use `mrt.ivmd.inf.obs`, `mrt.ivmd.inf.pred`, `vss.ivmd.inf.obs`, and `vss.ivmd.inf.pred` (≥ 1.0.0). They subtract half the infusion duration, without which MRT is high by `duration/2` and Vss by CL × `duration/2`.
+If τ can be neither given nor detected, these parameters are `NA` with a `pknca_warning_tau_undetermined` warning. PKNCA does not fall back to the single-dose equation. For IV dosing (both boluses and infusions), use `mrt.ivmd.inf.obs`, `mrt.ivmd.inf.pred`, `vss.ivmd.inf.obs`, and `vss.ivmd.inf.pred` (≥ 1.0.0). They are built on the IV AUCs, AUMCs, and clearances (`aucivint.inf.*`, `aumcivint.inf.*`, `aucivinf.*`, and `cl.ivint.inf.*`) — back-extrapolating C0 for IV boluses and returning the plain AUC and AUMC for IV infusions — and subtract the mean input time (half the infusion duration for a single infusion at the start of the interval; zero for a bolus), without which infusion MRT is high by `duration/2` and Vss by CL × `duration/2`.
 
 ---
 

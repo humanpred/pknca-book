@@ -9,7 +9,7 @@ library(dplyr)
 conflicted::conflicts_prefer(dplyr::filter, dplyr::select, .quiet = TRUE)
 ```
 
-PKNCA resolves parameter dependencies automatically: when you request `aucinf.obs`, PKNCA internally ensures `lambda.z` is computed first because `aucinf.obs` depends on it. These dependencies are declared at registration time — every NCA parameter is registered via `add.interval.col()` with a `depends` vector naming the parameters that must be computed before it, and the full registry is accessible via `get.interval.cols()`. The graph below makes the whole dependency network explicit. It shows default `depends` only: a secondary parameter's inputs from its reference interval (declared with `pknca_ref()` in its `formalsmap`, such as the `auclast` that `ratio.auclast` reads from the reference interval) and route-specific `by_route` overrides are not edges here.
+PKNCA resolves parameter dependencies automatically: when you request `aucinf.obs`, PKNCA internally ensures `lambda.z` is computed first because `aucinf.obs` depends on it. These dependencies are declared at registration time — every NCA parameter is registered via `add.interval.col()` with a `depends` vector naming the parameters that must be computed before it, and the full registry is accessible via `get.interval.cols()`. The graph below makes the whole dependency network explicit. It shows within-interval `depends` only: a secondary parameter's inputs from its reference interval (declared with `pknca_ref()` in its `formalsmap`, such as the `auclast` that `ratio.auclast` reads from the reference interval) are not edges here.
 
 ## Interactive dependency graph
 

@@ -26,7 +26,7 @@ Every remaining column is normally a **parameter flag**: its name must match a k
 - grouping columns used for matching (see the group-matching section below);
 - the imputation column, which may have any name and is the column that the `impute` argument of `PKNCAdata()` names (see [Imputation columns](#imputation-columns) below and the [Concentration Imputation chapter](imputation.qmd));
 - an `interval_id` column and `<parameter>_ref` columns, which link an interval to a reference interval for secondary parameters such as renal clearance, bioavailability, and ratios (≥ 1.0.0; see the [Secondary Parameters chapter](secondary-parameters.qmd));
-- value columns that some parameters read from the interval: `conc_above` (the concentration threshold for `time.above`) and `tau` (the dosing interval for `mrt.md.*` and `vss.md.*`, ≥ 1.0.0; see the [Multiple-Dose and Steady-State chapter](multiple-dose.qmd));
+- value columns that some parameters read from the interval: `conc_above` (the concentration threshold for `time.above`) and `tau` (the dosing interval for `mrt.md.*`, `vss.md.*`, `mrt.ivmd.*`, and `vss.ivmd.*`, ≥ 1.0.0; see the [Multiple-Dose and Steady-State chapter](multiple-dose.qmd));
 - `interval_time_kind`, which `pk.nca()` adds when it converts [date-time intervals](#date-time-intervals); and
 - columns carried through to the results via the `keep_interval_cols` option.
 
@@ -137,7 +137,7 @@ o_data_default$intervals |>
   select(where(~ !is.logical(.x) || any(.x)))
 ```
 
-The row requests `auclast`, `cmax`, `tmax`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`, and its `impute` column holds `start_predose_conc0`, which keeps a concentration measured at the dose time, carries a predose concentration forward when there is none, and imputes 0 otherwise. A single-dose intravenous bolus requests the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpext.inf.obs`, `aucivpbext.inf.obs`, `cl.iv.inf.obs`) with `c0` on an unimputed row, multiple-dose data get rows built on `aucint.inf.obs`, and sparse designs get the same parameters and default imputation as dense designs. The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) covers how the regimen is detected, the `auto.interval.tolerance` and `tau.choices` options, and the intervals each design gets.
+The row requests `auclast`, `cmax`, `tmax`, `count.conc`, `half.life`, `aucinf.obs`, `aucpext.inf.obs`, and `cl.inf.obs`, and its `impute` column holds `start_predose_conc0`, which keeps a concentration measured at the dose time, carries a predose concentration forward when there is none, and imputes 0 otherwise. A single-dose intravenous bolus requests the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpext.inf.obs`, `aucivpbext.inf.obs`, `cl.iv.inf.obs`) with `c0` on an unimputed row, multiple-dose data get rows built on `aucint.inf.obs` (or `aucivint.inf.obs` for IV boluses), IV infusions keep the plain AUC family alongside `ceoi` and `mrt.iv.*`/`vss.iv.*`, and sparse designs get the same parameters and default imputation as dense designs. The [Automatic Intervals and Dosing Regimens chapter](auto-intervals.qmd) covers how the regimen is detected, the `auto.interval.tolerance` and `tau.choices` options, and the intervals each design gets.
 
 ::: {.callout-note}
 ## Changed in 1.0.0
@@ -279,7 +279,7 @@ pknca_interval_table(0, Inf, auc_type = "all") |>
 
 An interval that ends at infinity is not given parameters that need a finite end (average concentrations, interval AUCs and AUMCs, or parameters that apply only to repeated dosing); asking for one of them with `include` drops it with `pknca_warning_interval_include_finite_end`.
 
-When an imputed value would become the answer, the parameter is kept out of the imputation by splitting the interval into more than one row (with a chain such as `"start_predose,start_cmin"`, a parameter is kept out when any method in the chain would make the imputed value its answer). For a single-dose intravenous bolus, `pknca_interval_table()` selects the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpbext.inf.obs`, `aucivpext.inf.obs`, `cl.iv.inf.obs`) and places `c0` (and any parameter depending solely on `c0`) on an unimputed row so an imputed concentration at the dose time cannot become C0:
+When an imputed value would become the answer, the parameter is kept out of the imputation by splitting the interval into more than one row (with a chain such as `"start_predose,start_cmin"`, a parameter is kept out when any method in the chain would make the imputed value its answer). For a single-dose intravenous bolus, `pknca_interval_table()` selects the C0-back-extrapolated parameters (`aucivlast`, `aucivinf.obs`, `aucivpbext.inf.obs`, `aucivpext.inf.obs`, `cl.iv.inf.obs`) and places `c0` (and any parameter depending solely on `c0`) on an unimputed row so an imputed concentration at the dose time cannot become C0; repeated IV bolus intervals use `aucivint.inf.obs` (and `cl.ivint.inf.obs` at steady state, plus `deg.fluc.iv` when `"fluctuation"` is included), while IV infusions keep the plain AUC family (`auclast`, `aucinf.obs`, `aucint.inf.obs`, `deg.fluc`) alongside `ceoi` and `mrt.iv.*`/`vss.iv.*`:
 
 ```{r interval-table-iv}
 pknca_interval_table(0, Inf, dosing = "single", route = "iv_bolus") |>
@@ -533,15 +533,15 @@ knitr::kable(
 Parameters fall into broad families:
 
 - **AUC / AUMC** — `auclast`, `aucall`, `aucinf.obs`, `aucinf.pred`, `aumclast`, `aumcall`, `aumcinf.*`, the interval-restricted `aucint.*` and `aumcint.*` variants, and `aucabove.*`
-- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, and the average concentrations `cav.last`, `cav.all`, `cav.int.*`, and, for an IV bolus, `cav.iv.*` and `cav.ivint.*` (≥ 1.0.0)
+- **Concentration** — `cmax`, `cmin`, `ctrough`, `clast.obs`, `clast.pred`, `c0`, `cstart`, `ceoi`, and the average concentrations `cav.last`, `cav.all`, `cav.int.*`, and, for IV dosing, `cav.iv.*` and `cav.ivint.*` (≥ 1.0.0)
 - **Time** — `tmax`, `tmin`, `tlast`, `tfirst`, `tlag`, `time.above`
 - **Clearance / volume / MRT** — the `cl.*`, `vz.*`, `vss.*`, `mrt.*`, and `kel.*` families, each in observed, predicted, last, all, interval, and IV forms (for example `cl.inf.obs`, `cl.last`, `cl.int.inf.obs`, `cl.iv.inf.obs`)
 - **Elimination** — `half.life`, `lambda.z`, `lambda.z.n.points`, `span.ratio`, `r.squared`, `adj.r.squared`, `lambda.z.corrxy`, and the Tobit outputs
 - **Excretion** — `ae`, `fe`, `volpk`, `clr.*`, `ermax`, `ertmax`, `ertlst`, `erint`, `erlst`
-- **Steady-state / multiple-dose** — `deg.fluc`, `swing`, `ptr`, `mrt.md.*`, `vss.md.*`, `mrt.ivmd.*`, `vss.ivmd.*`, `thalf.eff.*`
+- **Steady-state / multiple-dose** — `deg.fluc`, `deg.fluc.iv`, `swing`, `ptr`, `mrt.md.*`, `vss.md.*`, `mrt.ivmd.*`, `vss.ivmd.*`, `thalf.eff.*`
 - **Secondary (reference interval needed)** — bioavailability `f.inf.obs`, `f.inf.pred`, `f.last`, `f.all`, `f.int.*`, the `ratio.*` family, and the metabolite ratios `mr.*` (see the [Secondary Parameters chapter](secondary-parameters.qmd))
 - **Sparse estimator outputs** — `auclast_se`, `auclast_df`, and the other `_se` and `_df` companions, which arrive with the sparse estimates; the catalog also still lists the deprecated `sparse_*` and `*.sparse.last` names (see the [Sparse Sampling chapter](sparse.qmd))
-- **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aucivint.*` (including `aucivint.inf.obs` and `aucivint.inf.pred`, ≥ 1.0.0), `aumciv*`, `aucivpbext.*`
+- **IV-specific** — `aucivlast`, `aucivall`, `aucivinf.*`, `aucivint.*` (including `aucivint.inf.obs` and `aucivint.inf.pred`, ≥ 1.0.0), `aumciv*`, `aumcivint.*`, `aucivpext.*`, `aucivpbext.*`
 - **Dose-normalized** — `auclast.dn`, `cmax.dn`, and other `*.dn` variants
 - **Counts and dose** — `count.conc`, `count.conc.measured`, `totdose`
 
@@ -673,7 +673,7 @@ To carry an extra column such as `visit` into the results, list it in the `keep_
 
 ### Parameters on more than one basis (≥ 1.0.0)
 
-Each parameter calculated from an AUC is placed on the AUC basis that `pknca_interval_table()` builds intervals on: single-dose or interval AUCs, AUClast or AUCall, AUCinf,obs or AUCinf,pred. An interval specification whose parameters no single basis holds together gives one warning, `pknca_warning_interval_inconsistent_parameters`, from `PKNCAdata()`, `set_intervals()`, and `pk.nca()`, listing each problem with the number of intervals it affects. It also warns when a non-interval-AUC parameter that needs a finite end (such as `cav.last`, `deg.fluc`, or `ctrough`) is requested on an interval ending at infinity (interval AUCs and their derived parameters stop with `pknca_error_aucint_infinite_end` instead):
+Each parameter calculated from an AUC is placed on the AUC basis that `pknca_interval_table()` builds intervals on: single-dose or interval AUCs, AUClast or AUCall, AUCinf,obs or AUCinf,pred. An interval specification whose parameters no single basis holds together gives one warning, `pknca_warning_interval_inconsistent_parameters`, from `PKNCAdata()`, `set_intervals()`, and `pk.nca()`, listing each problem with the number of intervals it affects. It also warns when a non-interval-AUC parameter that needs a finite end (such as `cav.last`, `deg.fluc`, `deg.fluc.iv`, or `ctrough`) is requested on an interval ending at infinity (interval AUCs and their derived parameters stop with `pknca_error_aucint_infinite_end` instead):
 
 ```{r inconsistent-basis}
 o_data_mixed <- PKNCAdata(
