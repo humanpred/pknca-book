@@ -117,8 +117,7 @@ o_nca_r2 <- pk.nca(PKNCAdata(o_conc, o_dose, intervals = hl_interval))
 # Then flag results with unadjusted R² < 0.995
 o_nca_r2_excl <- exclude(
   o_nca_r2,
-  reason = "r.squared < 0.995",
-  FUN    = exclude_nca_min.hl.r.squared(0.995)
+  FUN = exclude_nca_min.hl.r.squared(0.995)
 )
 
 as.data.frame(o_nca_r2_excl) |>
@@ -146,8 +145,7 @@ For the stricter **adjusted R²** filter: `exclude_nca_min.hl.adj.r.squared(min)
 # Flag half-lives with span.ratio < 2
 o_nca_span_excl <- exclude(
   o_nca_r2,
-  reason = "span.ratio < 2",
-  FUN    = exclude_nca_span.ratio(2)
+  FUN = exclude_nca_span.ratio(2)
 )
 
 as.data.frame(o_nca_span_excl) |>

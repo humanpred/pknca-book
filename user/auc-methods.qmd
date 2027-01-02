@@ -283,8 +283,7 @@ Here about 31.5% of `aucinf.obs` is extrapolated — well above the conventional
 ```{r}
 o_nca_pext_excl <- exclude(
   o_nca_pext,
-  reason = "aucpext.inf.obs > 20%",
-  FUN    = exclude_nca_max.aucinf.pext()
+  FUN = exclude_nca_max.aucinf.pext()
 )
 
 # Show the flagged rows
@@ -293,7 +292,7 @@ as.data.frame(o_nca_pext_excl) |>
   select(PPTESTCD, PPORRES, exclude)
 ```
 
-The `aucinf` results and the parameters derived from them (including `aucpext` itself) are now flagged. Because `FUN` supplies its own exclusion text, the recorded reason is the function's `"aucpext > 20"` rather than the `reason =` string.
+The `aucinf` results and the parameters derived from them (including `aucpext` itself) are now flagged. Because `FUN` supplies its own exclusion text (`"aucpext > 20"`), `reason` is omitted (passing `reason` with a character-returning `FUN` warns and ignores `reason`).
 
 The 20% default comes from the `max.aucinf.pext` option — but only the **global** option: called with no argument, `exclude_nca_max.aucinf.pext()` reads `PKNCA.options("max.aucinf.pext")`. A per-object setting such as `PKNCAdata(options = list(max.aucinf.pext = 10))` never reaches the exclusion function (and does not make `pk.nca()` flag anything by itself). To flag at a different threshold, pass it to the function directly: `exclude_nca_max.aucinf.pext(10)`.
 

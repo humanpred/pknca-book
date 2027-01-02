@@ -143,7 +143,7 @@ Code that matches a reason by its exact text may need updating, and `exclude()` 
 
 ### Manual exclusion with `exclude()`
 
-`exclude()` takes your results object plus a `reason` string and either a logical `mask` or a rule `FUN`. A manual `mask` excludes exactly the rows you flag — it does not propagate to other parameters. Rule-based exclusion (next section) does propagate: each rule excludes its affected parameters and the parameters that depend on them.
+`exclude()` takes your results object and either a logical `mask` (with a `reason` string) or a rule `FUN` (which needs `reason` only when it returns `TRUE`/`FALSE`, not character reasons). A manual `mask` excludes exactly the rows you flag — it does not propagate to other parameters. Rule-based exclusion (next section) does propagate: each rule excludes its affected parameters and the parameters that depend on them.
 
 ```{r}
 # Exclude subject 3's half-life manually (e.g. failed QC review)
@@ -164,7 +164,7 @@ The function given as `FUN` (next section) is called once per group of results a
 
 ### Rule-based exclusion functions
 
-PKNCA provides ready-made rule functions to pass to `exclude(FUN=...)`. Unlike a manual `mask`, rule-based exclusion propagates: each rule excludes the parameters it affects (for the half-life rules, the whole λz family) *and* the parameters that depend on them, such as `aucinf.obs` and `aucpext.inf.obs`. The built-in rules also supply their own reason text, which overrides the `reason` argument in the `exclude` column.
+PKNCA provides ready-made rule functions to pass to `exclude(FUN=...)`. Unlike a manual `mask`, rule-based exclusion propagates: each rule excludes the parameters it affects (for the half-life rules, the whole λz family) *and* the parameters that depend on them, such as `aucinf.obs` and `aucpext.inf.obs`. The built-in rules also supply their own reason text, so omit `reason` when calling them; passing `reason` with a `FUN` that returns character reasons leaves `reason` unused and signals a `pknca_warning_exclude_reason_unused` warning (≥ 1.0.0).
 
 | Function | Excludes when... |
 |---|---|
@@ -200,8 +200,7 @@ o_tmp <- withCallingHandlers(
 # Exclude half-lives where span ratio < 2
 o_nca_span <- exclude(
   o_nca,
-  reason = "span.ratio < 2",
-  FUN    = exclude_nca_span.ratio(2)
+  FUN = exclude_nca_span.ratio(2)
 )
 
 as.data.frame(o_nca_span) |>
@@ -221,8 +220,8 @@ as.data.frame(o_nca_span) |>
 ```{r}
 # Chain multiple exclusion rules
 o_nca_multi <- o_nca |>
-  exclude(reason = "span.ratio < 2",    FUN = exclude_nca_span.ratio(2)) |>
-  exclude(reason = "%AUCextrap > 20%",  FUN = exclude_nca_max.aucinf.pext(20))
+  exclude(FUN = exclude_nca_span.ratio(2)) |>
+  exclude(FUN = exclude_nca_max.aucinf.pext(20))
 
 as.data.frame(o_nca_multi) |>
   filter(!is.na(exclude)) |>

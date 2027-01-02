@@ -150,8 +150,9 @@ Calculations that return `NA` now record why in the `exclude` column instead of 
 - **Exclusion rules without an explicit limit use `PKNCAdata(options = )`.** Calling `exclude_nca_span.ratio()`, `exclude_nca_max.aucinf.pext()`, or `exclude_nca_min.hl.r.squared()` without a limit argument now uses the limit stored by `PKNCAdata(options = )` before falling back to global `PKNCA.options()`.
 - **Half-life quality rules spare interval AUCs and non-infinity IV AUCs.** `exclude_nca_span.ratio()` and the half-life fit rules no longer exclude `aucint.*`, `aumcint.*`, `aucivint.*`, `aumcivint.*`, `aucivlast`, `aucivall`, `aumcivlast`, `aumcivall`, or parameters depending on half-life only through them, while still excluding `aucinf.*` and `aucivinf.*`.
 - **Exclusion rules warn if their checked metric is absent.** Built-in `exclude_nca_*()` rules warn once when the diagnostic metric they test (such as `span.ratio` or `r.squared`) is not in the results.
+- **`exclude()` warns when `reason` is given with a `FUN` that returns character reasons.** Built-in `exclude_nca_*()` rules return their own reason text, so `reason` is not used and now triggers a `pknca_warning_exclude_reason_unused` warning. Omit `reason` in those calls, and keep it when `FUN` returns `TRUE`/`FALSE` or when `mask` is used.
 
-**What to do.** Expect fewer rows when calling `as.data.frame(..., filter_excluded = TRUE)`, pass an explicit limit to `exclude_nca_*()` if you do not want the `PKNCAdata(options = )` limit, and request every diagnostic metric your rules check.
+**What to do.** Expect fewer rows when calling `as.data.frame(..., filter_excluded = TRUE)`, pass an explicit limit to `exclude_nca_*()` if you do not want the `PKNCAdata(options = )` limit, request every diagnostic metric your rules check, and omit `reason` when `FUN` returns character reasons.
 
 ```{r exclusions-na}
 d_missing <- data.frame(subject = "1", time = c(0, 1, 2, 4), conc = c(NA_real_, NA, NA, NA))
@@ -445,7 +446,8 @@ See [Interval Selection](intervals.qmd).
 - Unit conversion requires `units` 1.1-0 or newer, parses space-separated units, allows per-parameter unit rows, and updates automatically in `set_intervals()` ([Units](units.qmd)).
 - Urine analyses add `volpk`, `ermax`, `ertmax`, `ertlst`, `erint`, and `erlst`; omitting `volume` or `duration` in `PKNCAconc()` leaves them `NULL` and errors only when a requested parameter needs them; `fe` and `clr.*` run without requesting `ae` explicitly ([Urine Excretion](urine-excretion.qmd)).
 - Sparse workflows add `sparse_bootstrap()`, batch Satterthwaite degrees of freedom, automatic intervals, start imputations, Tobit half-life, and BLQ cleaning ([Sparse PK](sparse.qmd), [Sparse Uncertainty](sparse-uncertainty.qmd)).
-- `pk.nca()` runs faster on multi-subject datasets with the same intervals (about 18% faster on 60 profiles); `update()` recalculates only changed groups, `checkProvenance()` is defunct, `add.interval.col()` retires `sparse = TRUE` in favor of `FUN_sparse`, and exclusions no longer depend on `testthat` ([Workflow](workflow.qmd), [Regulatory](regulatory.qmd), [Custom Parameters](custom-parameters.qmd)).
+- On 100 profiles with the same intervals, `pk.nca()` takes 20% to 25% less time. With automatic intervals, `PKNCAdata()` takes about 30% less time for single-dose data and 55% less for three-dose data. For repeated doses with automatic intervals, `pk.nca()` takes longer because those intervals request more parameters ([Workflow](workflow.qmd)).
+- `update()` recalculates only changed groups, `checkProvenance()` is defunct, `add.interval.col()` retires `sparse = TRUE` in favor of `FUN_sparse`, and exclusions no longer depend on `testthat` ([Workflow](workflow.qmd), [Regulatory](regulatory.qmd), [Custom Parameters](custom-parameters.qmd)).
 
 ---
 
